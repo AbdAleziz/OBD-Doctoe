@@ -3,8 +3,18 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    open-pull-requests-limit: 3
+
+  # مكتبات Gradle: تحديثات الإصلاحات الصغيرة (patch) فقط.
+  # القفزات الكبيرة (Kotlin 2.x وAGP 9.x وغيرها) تكسر البناء وتحتاج ترقية يدوية مدروسة.
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
