@@ -1,5 +1,7 @@
 package com.obddoctor.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -7,37 +9,100 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.obddoctor.Conn
+import com.obddoctor.DiagUi
 import com.obddoctor.ObdViewModel
 import com.obddoctor.R
-import com.obddoctor.obd.Pid
-import java.util.Locale
+
+/** صفحات التفاصيل التي تفتحها بطاقات شاشة الفحص. */
+private enum class DiagPage { READINESS, MONITORS, COUNTERS, OPDATA, SERVICE, UNIT }
+
+/** بطاقة قائمة: عنوان وسطر أو سطران في المنتصف وسهم للانتقال إلى التفاصيل (كما في التصميم المرجعي). */
+@Composable
+private fun NavCard(title: String, lines: List<String>, onClick: () -> Unit) {
+    Card(Modifier.padding(bottom = 10.dp).clickable(onClick = onClick)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    title,
+                    fontSize = 18.sp,
+                    color = Ink.text,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+                lines.forEach {
+                    Text(
+                        it,
+                        fontSize = 15.sp,
+                        color = Ink.textDim,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = Ink.text,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
 
 @Composable
 fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     val d by vm.diag.collectAsStateWithLifecycle()
     val conn by vm.conn.collectAsStateWithLifecycle()
-    // نفس منطق شاشة الأعطال: القراءة التلقائية مرتبطة بالاتصال وبتصفير النتائج
+    var page by rememberSaveable { mutableStateOf<DiagPage?>(null) }
+    // القراءة التلقائية مرتبطة بالاتصال وبتصفير النتائج
     LaunchedEffect(conn, d.done) {
         if (conn is Conn.Connected && !d.done && !d.loading) vm.runDiagnostics()
     }
+
+    val current = page
+    BackHandler(current != null) { page = null }
+    if (current != null) {
+        DiagDetail(current, d) { page = null }
+        return
+    }
+
+    val na = stringResource(R.string.diag_na)
+    val ok = d.done && !d.error
+    fun ratio(list: List<Pair<String, Int>>?): String =
+        if (!ok || list.isNullOrEmpty()) na else "${list.count { it.second == 2 }} / ${list.count { it.second != 0 }}"
+    val ready = stringResource(R.string.diag_ready)
+    val sinceReset = ratio(d.readiness).let { if (it == na) it else "$it $ready" }
+    val thisCycle = ratio(d.thisCycle).let { if (it == na) it else "$it $ready" }
+    val failed = if (ok) d.tests?.count { it.failed }?.toString() ?: na else na
+    val counters = if (ok) d.counters?.size?.toString() ?: na else na
+    val opData = if (ok && d.opData.isNotEmpty()) d.opData.size.toString() else na
+    val service = if (ok) d.serviceCount?.toString() ?: na else na
 
     Column(
         Modifier
@@ -47,119 +112,55 @@ fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     ) {
         if (d.loading) {
             LinearProgressIndicator(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
+                Modifier.fillMaxWidth().padding(top = 10.dp),
                 color = Ink.accent,
                 trackColor = Ink.surface,
             )
         }
-
-        if (!d.done) {
-            if (!d.loading && conn !is Conn.Connected) {
-                NotConnectedCard(onOpenConnect, Modifier.padding(top = 10.dp))
-            }
-        } else {
-            if (d.error) {
-                Card(Modifier.padding(top = 10.dp)) {
-                    Text(stringResource(R.string.read_failed), fontSize = 14.sp, color = Ink.warn)
-                    d.voltage?.let {
-                        InfoRow(stringResource(R.string.diag_voltage), String.format(Locale.US, "%.2f V", it), mono = true)
-                    }
-                    d.vin?.let {
-                        InfoRow(stringResource(R.string.diag_vin), it, mono = true)
-                    }
-                }
-            } else {
-                Card(Modifier.padding(top = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.diag_status),
-                            fontSize = 16.sp,
-                            color = Ink.text,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Pill(
-                            if (d.mil) stringResource(R.string.faults_mil_on) else stringResource(R.string.faults_mil_off),
-                            if (d.mil) Ink.bad else Ink.ok,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    InfoRow(stringResource(R.string.diag_count), d.dtcCount.toString(), mono = true)
-                    InfoRow(
-                        stringResource(R.string.diag_complete),
-                        if (d.monitorsComplete) stringResource(R.string.yes) else stringResource(R.string.no),
-                        if (d.monitorsComplete) Ink.ok else Ink.warn,
-                    )
-                    InfoRow(
-                        stringResource(R.string.diag_incomplete),
-                        if (d.monitorsIncomplete) stringResource(R.string.yes) else stringResource(R.string.no),
-                        if (d.monitorsIncomplete) Ink.warn else Ink.muted,
-                    )
-                    d.voltage?.let {
-                        InfoRow(stringResource(R.string.diag_voltage), String.format(Locale.US, "%.2f V", it), mono = true)
-                    }
-                    d.vin?.let {
-                        InfoRow(stringResource(R.string.diag_vin), it, mono = true)
-                    }
-                }
-            }
-
-            SectionTitle(stringResource(R.string.diag_readiness))
-            Card {
-                if (d.readiness.isEmpty()) {
-                    Text(stringResource(R.string.diag_empty), fontSize = 13.sp, color = Ink.muted)
-                } else {
-                    d.readiness.forEach { (id, status) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                id,
-                                fontSize = 13.sp,
-                                color = Ink.textDim,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                when (status) {
-                                    2 -> stringResource(R.string.diag_ready)
-                                    1 -> stringResource(R.string.diag_not_ready)
-                                    else -> stringResource(R.string.diag_not_supported)
-                                },
-                                fontSize = 13.sp,
-                                color = when (status) {
-                                    2 -> Ink.ok
-                                    1 -> Ink.warn
-                                    else -> Ink.muted
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            SectionTitle(stringResource(R.string.diag_freeze))
-            Card {
-                if (d.freeze.isEmpty()) {
-                    Text(stringResource(R.string.diag_empty), fontSize = 13.sp, color = Ink.muted)
-                } else {
-                    d.freeze.forEach { (p, v) ->
-                        InfoRow(
-                            p.label,
-                            String.format(Locale.US, "%.1f %s", v, p.unit),
-                            mono = true,
-                        )
-                    }
-                }
+        if (!d.loading && conn !is Conn.Connected) {
+            NotConnectedCard(onOpenConnect, Modifier.padding(top = 10.dp))
+        }
+        if (d.done && d.error) {
+            Card(Modifier.padding(top = 10.dp)) {
+                Text(stringResource(R.string.read_failed), fontSize = 14.sp, color = Ink.warn)
             }
         }
 
+        InspectionBanner(d)
+
+        NavCard(
+            stringResource(R.string.diag_t_readiness),
+            listOf(
+                stringResource(R.string.diag_since_reset, sinceReset),
+                stringResource(R.string.diag_this_cycle, thisCycle),
+            ),
+        ) { page = DiagPage.READINESS }
+        NavCard(
+            stringResource(R.string.diag_t_monitors),
+            listOf(stringResource(R.string.diag_failed_s, failed)),
+        ) { page = DiagPage.MONITORS }
+        NavCard(
+            stringResource(R.string.diag_counters),
+            listOf(stringResource(R.string.diag_avail_s, counters)),
+        ) { page = DiagPage.COUNTERS }
+        NavCard(
+            stringResource(R.string.diag_opdata),
+            listOf(stringResource(R.string.diag_avail_s, opData)),
+        ) { page = DiagPage.OPDATA }
+        NavCard(
+            stringResource(R.string.diag_t_service),
+            listOf(stringResource(R.string.diag_avail_s, service)),
+        ) { page = DiagPage.SERVICE }
+        NavCard(
+            stringResource(R.string.diag_t_unit),
+            listOf(
+                if (!ok) na
+                else stringResource(R.string.diag_count) + ": " + d.dtcCount,
+            ),
+        ) { page = DiagPage.UNIT }
+
         if (conn is Conn.Connected) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { vm.runDiagnostics() },
                 enabled = !d.loading,
@@ -167,7 +168,51 @@ fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = Ink.accent, contentColor = Ink.bg),
             ) { Text(stringResource(R.string.diag_run), fontSize = 14.sp) }
         }
+        Spacer(Modifier.height(28.dp))
+    }
+}
 
+@Composable
+private fun DiagDetail(page: DiagPage, d: DiagUi, onBack: () -> Unit) {
+    val title = stringResource(
+        when (page) {
+            DiagPage.READINESS -> R.string.diag_t_readiness
+            DiagPage.MONITORS -> R.string.diag_t_monitors
+            DiagPage.COUNTERS -> R.string.diag_counters
+            DiagPage.OPDATA -> R.string.diag_opdata
+            DiagPage.SERVICE -> R.string.diag_t_service
+            DiagPage.UNIT -> R.string.diag_t_unit
+        },
+    )
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onBack)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                contentDescription = stringResource(R.string.diag_back),
+                tint = Ink.accent,
+                modifier = Modifier.size(30.dp).rotate(180f),
+            )
+            Text(title, fontSize = 20.sp, color = Ink.accent, fontWeight = FontWeight.Medium)
+        }
+        when (page) {
+            DiagPage.READINESS -> ReadinessDetail(d)
+            DiagPage.MONITORS -> MonitorsDetail(d)
+            DiagPage.COUNTERS -> CountersDetail(d)
+            DiagPage.OPDATA -> OpDataDetail(d)
+            DiagPage.SERVICE -> ServiceDetail(d)
+            DiagPage.UNIT -> UnitDetail(d)
+        }
         Spacer(Modifier.height(28.dp))
     }
 }

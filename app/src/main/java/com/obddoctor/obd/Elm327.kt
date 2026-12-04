@@ -25,10 +25,23 @@ class Elm327(
     private val input: InputStream,
     private val output: OutputStream,
     private val onClose: () -> Unit,
+    /** بروتوكول نجح في اتصال سابق بهذا الجهاز (رقم 1..C): يتخطى البحث التلقائي البطيء. */
+    private val preferredProtocol: String? = null,
 ) {
     private val lock = Mutex()
 
+    /**
+     * عدّاد الردود: إضافة رقم "1" بعد طلب الوضع 01 (مثل 010C1) تقول للجهاز أن ينتظر رداً واحداً فقط
+     * ويرجع فوراً، بدل انتظار مهلة ATST (~200ms) في كل طلب. هذا أكبر مكسب في سرعة القراءة.
+     * يُفعَّل فقط إذا اجتاز الجهاز اختباراً في التهيئة (بعض النسخ المقلّدة ترد بـ "?").
+     */
+    private var fastCount = false
+    private fun pidCmd(cmd: String) = if (fastCount) cmd + "1" else cmd
+
     var protocolLabel: String = ""; private set
+
+    /** رقم البروتوكول الحالي (مثل "6") لحفظه وإعادة استخدامه في الاتصال التالي. */
+    val protocolCode: String? get() = protocolDigit()?.toString()
     var moduleVoltage: Float? = null; private set
     var ecuAddress: String = "7E0"; private set
     var lastRaw: String = ""; private set
@@ -53,15 +66,20 @@ class Elm327(
         // الجهاز ينهي كل رد بالمحفّز '>' دائماً. لا نتوقف قبله لأن البحث التلقائي
         // عن البروتوكول يطبع SEARCHING... ثم يسكت عدة ثوانٍ قبل الرد الحقيقي.
         while (!finished && System.currentTimeMillis() < end) {
-            if (input.available() > 0) {
-                val c = input.read()
-                if (c < 0) throw IOException("انقطع الاتصال بالجهاز")
-                val ch = c.toChar()
-                if (ch == '>') finished = true else sb.append(ch)
+            val avail = input.available()
+            if (avail > 0) {
+                // قراءة دفعة كاملة بدل بايت بايت (كل read مفرد استدعاء نظام مكلف على البلوتوث)
+                val n = input.read(scratch, 0, minOf(avail, scratch.size))
+                if (n < 0) throw IOException("انقطع الاتصال بالجهاز")
+                for (i in 0 until n) {
+                    val ch = (scratch[i].toInt() and 0xFF).toChar()
+                    if (ch == '>') { finished = true; break }
+                    sb.append(ch)
+                }
                 // حد أقصى لحجم الرد: جهاز تالف أو خبيث لا يستهلك ذاكرة التطبيق
                 if (sb.length > MAX_RESPONSE_CHARS) throw IOException("رد الجهاز أكبر من المعقول")
             } else {
-                delay(3)
+                delay(1)
             }
         }
         sanitize(sb.toString(), cmd).also { lastRaw = it }
@@ -84,18 +102,29 @@ class Elm327(
             sendLocked("ATL0", 2500)         // بدون أرقام أسطر
             sendLocked("ATS0", 2500)         // بدون مسافات
             sendLocked("ATH0", 2500)         // بدون headers
-            sendLocked("ATSP0", 4000)        // بروتوكول تلقائي
+            // بروتوكول محفوظ من اتصال سابق = اتصال فوري؛ وإلا بحث تلقائي (ATSP0)
+            val pref = preferredProtocol?.takeIf { it.length == 1 && it[0] in "123456789ABC" }
+            sendLocked(if (pref != null) "ATSP$pref" else "ATSP0", 4000)
             sendLocked("ATRV", 2500).let { r ->
                 moduleVoltage = Regex("([0-9]+(?:\\.[0-9]+)?)V", RegexOption.IGNORE_CASE)
                     .find(r)?.groupValues?.get(1)?.toFloatOrNull()
             }
             // أول طلب يبدأ البحث التلقائي عن البروتوكول وقد يأخذ ~10 ثواني
-            val test = sendLocked("0100", 20000)
-            val ok = extractPayload(test, "01", "00") != null
+            var test = sendLocked("0100", if (pref != null) 5000 else 20000)
+            var ok = extractPayload(test, "01", "00") != null
+            if (!ok && pref != null) {
+                // البروتوكول المحفوظ لم يعد صالحاً (سيارة مختلفة): نرجع للبحث التلقائي
+                sendLocked("ATSP0", 4000)
+                test = sendLocked("0100", 20000)
+                ok = extractPayload(test, "01", "00") != null
+            }
             if (ok) {
                 // البروتوكول يُعرف فقط بعد نجاح أول اتصال
                 protocolLabel = sendLocked("ATDPN", 2500).trim()
                 applyEcuLocked(ecuAddress)
+                // اختبار عدّاد الردود: إن لم يفهمه الجهاز (؟) نبقى على الطريقة العادية
+                val probe = sendLocked("01001", 3000)
+                fastCount = !isFailure(probe) && extractPayload(probe, "01", "00") != null
             }
             ok
         }
@@ -146,17 +175,65 @@ class Elm327(
      * يرجع البايتات بعد ترويسة الرد (وضع + معرّف)، أو null إذا لم يطابق الرد.
      */
     suspend fun query(mode: String, pid: String, timeoutMs: Long = 2500): String? {
-        val r = send(mode + pid, timeoutMs)
+        // عدّاد الردود للوضع 01 فقط؛ الأوضاع متعددة الإطارات (06/09) تُترك كما هي
+        val r = send(if (mode == "01") pidCmd(mode + pid) else mode + pid, timeoutMs)
         if (isFailure(r)) return null
         return extractPayload(r, mode, pid)
     }
 
     /** يقرأ الحساس ويعيد القيمة (أو null إن لم تصح) مع السداس العشري الخام للتأكد من الدقة. */
     suspend fun readPidRaw(p: Pid): Pair<Float?, String> {
-        val raw = send("01" + p.id)
+        val raw = send(pidCmd("01" + p.id), 1500)
         if (isFailure(raw)) return null to ""
         val hex = extractPayload(raw, "01", p.id) ?: return null to hexOf(raw)
         return decode(p, hex) to hexOf(raw)
+    }
+
+    // ----------------------------------------------------- قراءة دفعية (CAN فقط)
+
+    private var batchEnabled = true
+    private var batchFails = 0
+
+    /**
+     * يقرأ عدة حساسات: على CAN يطلب حتى 6 حساسات بأمر واحد (مثل 010C0D05) فيوفّر رحلات ذهاب وإياب.
+     * لكل حساس نفس التحقق الكامل (مطابقة المعرّف + الطول + الحدود). أي حساس لم يرد في الرد الدفعي
+     * يُقرأ منفرداً، وإذا ثبت أن السيارة لا تدمج الردود يتعطل الوضع الدفعي تلقائياً ونرجع للمنفرد.
+     * النتيجة بنفس ترتيب الطلب، وكل عنصر مثل [readPidRaw].
+     */
+    suspend fun readPids(pids: List<Pid>): List<Pair<Pid, Pair<Float?, String>>> {
+        val out = HashMap<Pid, Pair<Float?, String>>()
+        if (batchEnabled && isCan()) {
+            for (chunk in pids.chunked(6)) {
+                if (chunk.size < 2) continue
+                val got = readBatch(chunk)
+                // رد ناقص = الوحدة لا تدمج الردود في رسالة واحدة: بعد 3 مرات متتالية نوقف الدفعي
+                if (got.size < chunk.size) { if (++batchFails >= 3) batchEnabled = false } else batchFails = 0
+                out.putAll(got)
+            }
+        }
+        return pids.map { p -> p to (out[p] ?: readPidRaw(p)) }
+    }
+
+    private suspend fun readBatch(chunk: List<Pid>): Map<Pid, Pair<Float?, String>> {
+        val raw = send(pidCmd("01" + chunk.joinToString("") { it.id }), 2000)
+        if (isFailure(raw)) return emptyMap()
+        val byId = chunk.associateBy { it.id }
+        val out = HashMap<Pid, Pair<Float?, String>>()
+        for (m in parseMessages(raw)) {
+            if (!m.startsWith("41")) continue
+            var pos = 2
+            while (pos + 2 <= m.length) {
+                // نمشي على الرد: معرّف ثم بايتاته حسب جدول الحساسات؛ معرّف غير متوقع = نتوقف ولا نخمّن
+                val p = byId[m.substring(pos, pos + 2)] ?: break
+                val end = pos + 2 + p.bytes * 2
+                if (end > m.length) break
+                val data = m.substring(pos + 2, end)
+                if (!data.all { it in HEX_DIGITS }) break
+                out[p] = decode(p, data) to ("41" + p.id + data)
+                pos = end
+            }
+        }
+        return out
     }
 
     /**
@@ -272,11 +349,11 @@ class Elm327(
         val monitorsIncomplete get() = supported.any { it.status == 1 }
     }
 
-    /** Mode 01 PID 01: لمبة المحرك + عدد الأكواد + جاهزية المراقبات (بايتات A..D). */
-    suspend fun readStatus(): Status? {
-        val hex = query("01", "01") ?: return null
-        val b = hexBytes(hex, 4) ?: return null
+    /** نوع الاشتعال (ديزل/بنزين) كما أعلنته الوحدة في 0101؛ يلزم لتفسير 0141. */
+    private var diesel = false
 
+    /** يحوّل بايتات الجاهزية (A..D) إلى قائمة مراقبات. للـ 0141: «مدعوم» تعني «مفعّل في هذه الدورة». */
+    private fun parseMonitors(b: List<Int>, diesel: Boolean): List<Monitor> {
         fun mon(name: String, supported: Boolean, incomplete: Boolean) =
             Monitor(name, if (!supported) 0 else if (incomplete) 1 else 2)
 
@@ -286,7 +363,6 @@ class Elm327(
         monitors += mon("نظام الوقود", (b[1] and 0x02) != 0, (b[1] and 0x20) != 0)
         monitors += mon("المكوّنات الشاملة", (b[1] and 0x04) != 0, (b[1] and 0x40) != 0)
 
-        val diesel = (b[1] and 0x08) != 0
         val names = if (diesel) {
             listOf("محفّز NMHC", "معالجة NOx / SCR", "", "ضغط التيربو", "", "حساس العادم", "فلتر الجسيمات", "EGR / VVT")
         } else {
@@ -297,11 +373,122 @@ class Elm327(
             if (names[i].isEmpty()) continue
             monitors += mon(names[i], (b[2] and (1 shl i)) != 0, (b[3] and (1 shl i)) != 0)
         }
+        return monitors
+    }
+
+    /** Mode 01 PID 01: لمبة المحرك + عدد الأكواد + جاهزية المراقبات (بايتات A..D). */
+    suspend fun readStatus(): Status? {
+        val hex = query("01", "01") ?: return null
+        val b = hexBytes(hex, 4) ?: return null
+        diesel = (b[1] and 0x08) != 0
         return Status(
             mil = (b[0] and 0x80) != 0,
             dtcCount = b[0] and 0x7F,
-            monitors = monitors,
+            monitors = parseMonitors(b, diesel),
         )
+    }
+
+    /** Mode 01 PID 41: جاهزية المراقبات في دورة القيادة الحالية. يُستدعى بعد readStatus. */
+    suspend fun readMonitorsThisCycle(): List<Monitor>? {
+        val hex = query("01", "41") ?: return null
+        val b = hexBytes(hex, 4) ?: return null
+        return parseMonitors(b, diesel)
+    }
+
+    // ------------------------------------------------------- خرائط الدعم (06/08/09)
+
+    /** يقرأ خرائط الدعم للوضع [mode] (00, 20, 40...) ويرجع المعرّفات المدعومة، أو null إن لم يدعمه. */
+    suspend fun readSupportedIds(mode: String): List<Int>? {
+        val out = mutableListOf<Int>()
+        var base = 0x00
+        while (base <= 0xE0) {
+            val idHex = String.format(Locale.US, "%02X", base)
+            val hex = query(mode, idHex, 3000)
+            val b = hex?.let { hexBytes(it, 4) }
+            if (b == null) return if (base == 0) null else out
+            val mask = (b[0].toLong() shl 24) or (b[1].toLong() shl 16) or (b[2].toLong() shl 8) or b[3].toLong()
+            for (i in 0 until 32) {
+                if ((mask and (1L shl (31 - i))) != 0L) {
+                    val id = base + i + 1
+                    if (id % 0x20 != 0) out += id
+                }
+            }
+            if ((mask and 1L) == 0L) break
+            base += 0x20
+        }
+        return out
+    }
+
+    /** نتيجة اختبار واحد من الوضع 06. القيم خام (بدون تحويل وحدات)، والحكم بمقارنتها بالحدّين. */
+    data class MonitorTest(val mid: Int, val tid: Int, val value: Int, val min: Int, val max: Int) {
+        val failed get() = value < min || value > max
+    }
+
+    /**
+     * Mode 06: نتائج اختبارات المراقبة الذاتية (CAN). كل اختبار 9 بايت:
+     * MID, TID, UASID, القيمة(2), الحد الأدنى(2), الحد الأعلى(2).
+     * يرجع null إن لم تدعم السيارة الوضع 06.
+     */
+    suspend fun readMode06(): List<MonitorTest>? {
+        val mids = readSupportedIds("06") ?: return null
+        val out = mutableListOf<MonitorTest>()
+        val deadline = System.currentTimeMillis() + 25_000
+        for (mid in mids.take(48)) {
+            if (System.currentTimeMillis() > deadline) break
+            val midHex = String.format(Locale.US, "%02X", mid)
+            val raw = send("06$midHex", 2500)
+            if (isFailure(raw)) continue
+            val tag = "46$midHex"
+            for (m in parseMessages(raw)) {
+                val i = m.indexOf(tag)
+                if (i !in 0..8 || i % 2 != 0) continue
+                val data = m.substring(i + 2)
+                var pos = 0
+                while (pos + 18 <= data.length) {
+                    val chunk = hexBytes(data.substring(pos), 9) ?: break
+                    pos += 18
+                    if (chunk[0] != mid) continue
+                    val signed = chunk[2] >= 0x80
+                    fun w(hi: Int, lo: Int): Int {
+                        val v = (hi shl 8) or lo
+                        return if (signed) v.toShort().toInt() else v
+                    }
+                    val t = MonitorTest(mid, chunk[1], w(chunk[3], chunk[4]), w(chunk[5], chunk[6]), w(chunk[7], chunk[8]))
+                    if (out.none { it.mid == t.mid && it.tid == t.tid }) out += t
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Mode 09 PID 08: عدّادات الأداء أثناء الاستخدام (بنزين). كل عنصر 2 بايت بعد بايت العدد.
+     * يرجع قائمة (اسم, قيمة) أو null إن تعذّرت القراءة.
+     */
+    suspend fun readPerformanceCounters(): List<Pair<String, Int>>? {
+        val hex = query("09", "08", 4000) ?: return null
+        val head = hexBytes(hex, 1) ?: return null
+        val names = listOf(
+            "OBDCOND" to "مرات اكتمال ظروف الفحص", "IGNCNTR" to "عدد مرات تشغيل المحرك",
+            "CATCOMP1" to "الكتلايزر 1: اكتمل", "CATCOND1" to "الكتلايزر 1: ظروف الفحص",
+            "CATCOMP2" to "الكتلايزر 2: اكتمل", "CATCOND2" to "الكتلايزر 2: ظروف الفحص",
+            "O2SCOMP1" to "حساس الأوكسجين 1: اكتمل", "O2SCOND1" to "حساس الأوكسجين 1: ظروف الفحص",
+            "O2SCOMP2" to "حساس الأوكسجين 2: اكتمل", "O2SCOND2" to "حساس الأوكسجين 2: ظروف الفحص",
+            "EGRCOMP" to "EGR/VVT: اكتمل", "EGRCOND" to "EGR/VVT: ظروف الفحص",
+            "AIRCOMP" to "الهواء الثانوي: اكتمل", "AIRCOND" to "الهواء الثانوي: ظروف الفحص",
+            "EVAPCOMP" to "تبخير الوقود: اكتمل", "EVAPCOND" to "تبخير الوقود: ظروف الفحص",
+            "SO2SCOMP1" to "تسخين الأوكسجين 1: اكتمل", "SO2SCOND1" to "تسخين الأوكسجين 1: ظروف الفحص",
+            "SO2SCOMP2" to "تسخين الأوكسجين 2: اكتمل", "SO2SCOND2" to "تسخين الأوكسجين 2: ظروف الفحص",
+        )
+        val body = hex.substring(2)
+        val count = minOf(head[0], names.size, body.length / 4)
+        if (count <= 0) return null
+        val out = ArrayList<Pair<String, Int>>()
+        for (i in 0 until count) {
+            val b = hexBytes(body.substring(i * 4), 2) ?: break
+            out += names[i].second to ((b[0] shl 8) or b[1])
+        }
+        return out.takeIf { it.isNotEmpty() }
     }
 
     /** Mode 02 - إطار التجميد: قيمة الحساس لحظة تسجيل أول عطل (الإطار 00). */

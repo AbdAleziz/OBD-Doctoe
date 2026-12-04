@@ -7,6 +7,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.obddoctor.obd.DashItem
+import com.obddoctor.obd.DashLayout
 import com.obddoctor.obd.Ecu
 import com.obddoctor.obd.Elm327
 import com.obddoctor.obd.Pid
@@ -47,6 +49,8 @@ data class FaultUi(
     val clearFailed: Boolean = false,
     val mil: Boolean = false,
     val items: List<Fault> = emptyList(),
+    /** أكواد دائمة (وضع 0A)؛ null = السيارة لا تدعمه (تظهر NA). */
+    val permanent: List<String>? = null,
 )
 
 data class DiagUi(
@@ -62,6 +66,16 @@ data class DiagUi(
     val freeze: Map<Pid, Float> = emptyMap(),
     val voltage: Float? = null,
     val vin: String? = null,
+    /** جاهزية دورة القيادة الحالية (0141)؛ null = غير متاح. */
+    val thisCycle: List<Pair<String, Int>>? = null,
+    /** نتائج الوضع 06؛ null = السيارة لا تدعمه. */
+    val tests: List<Elm327.MonitorTest>? = null,
+    /** عدّادات الأداء (09 08)؛ null = غير متاحة. */
+    val counters: List<Pair<String, Int>>? = null,
+    /** بيانات التشغيل من الوضع 01. */
+    val opData: Map<Pid, Float> = emptyMap(),
+    /** عدد اختبارات الخدمة المدعومة في الوضع 08 (للعرض فقط، لا تُنفَّذ)؛ null = غير متاح. */
+    val serviceCount: Int? = null,
 )
 
 data class Settings(
@@ -92,6 +106,38 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     val settings = MutableStateFlow(Settings())
     val ecu = MutableStateFlow(Ecu.ENGINE)
 
+    private val prefs by lazy { getApplication<Application>().getSharedPreferences("dash", 0) }
+
+    /** عناصر شاشة الحالة بالترتيب الذي اختاره المستخدم (محفوظة بين مرات التشغيل). */
+    val dash = MutableStateFlow(
+        runCatching { DashLayout.decode(prefs.getString("layout", null)) }.getOrNull() ?: DashLayout.DEFAULT,
+    )
+
+    fun setDash(items: List<DashItem>) {
+        dash.value = items
+        runCatching { prefs.edit().putString("layout", DashLayout.encode(items)).apply() }
+    }
+
+    fun resetDash() = setDash(DashLayout.DEFAULT)
+
+    /** الحساسات التي اختارها المستخدم لشاشة الحساسات (محفوظة بين مرات التشغيل). */
+    val sensorSel = MutableStateFlow(
+        runCatching {
+            prefs.getString("sensors", null)?.split(',')
+                ?.mapNotNull { n -> Pid.entries.firstOrNull { it.name == n } }
+                ?.distinct()
+        }.getOrNull() ?: listOf(
+            Pid.RPM, Pid.SPEED, Pid.COOLANT, Pid.LOAD, Pid.THROTTLE, Pid.INTAKE_TEMP, Pid.MAF, Pid.VOLTS,
+        ),
+    )
+
+    fun toggleSensor(p: Pid) {
+        val cur = sensorSel.value
+        val next = if (p in cur) cur - p else cur + p
+        sensorSel.value = next
+        runCatching { prefs.edit().putString("sensors", next.joinToString(",") { it.name }).apply() }
+    }
+
     // ------------------------------------------------------------------ بلوتوث
 
     @SuppressLint("MissingPermission")
@@ -106,23 +152,32 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     @SuppressLint("MissingPermission")
-    fun connectBluetooth(p: Paired) = connect(p.name) {
+    fun connectBluetooth(p: Paired) = connect(p.name, "bt_" + p.address) { proto ->
         val adapter = getApplication<Application>().getSystemService(BluetoothManager::class.java).adapter
         // التطبيق لا يبدأ بحثاً عن أجهزة أصلاً، وcancelDiscovery() تتطلب صلاحية BLUETOOTH_SCAN على
         // أندرويد 12+ (غير مطلوبة هنا)، فنتجاهل الاستثناء بدل أن يفشل الاتصال كله.
         runCatching { adapter.cancelDiscovery() }
-        val socket = adapter.getRemoteDevice(p.address).createRfcommSocketToServiceRecord(SPP)
+        val device = adapter.getRemoteDevice(p.address)
+        var socket = device.createRfcommSocketToServiceRecord(SPP)
         try {
             socket.connect()
         } catch (e: IOException) {
             runCatching { socket.close() }   // لا نترك المقبس مفتوحاً عند الفشل
-            throw e
+            // كثير من أجهزة ELM327 الرخيصة ترفض القناة الآمنة: نجرّب غير الآمنة قبل الاستسلام
+            socket = device.createInsecureRfcommSocketToServiceRecord(SPP)
+            try {
+                socket.connect()
+            } catch (e2: IOException) {
+                runCatching { socket.close() }
+                throw e2
+            }
         }
-        Elm327(socket.inputStream, socket.outputStream) { runCatching { socket.close() } }
+        val s = socket
+        Elm327(s.inputStream, s.outputStream, { runCatching { s.close() } }, proto)
     }
 
     @Suppress("DEPRECATION")
-    fun connectWifi() = connect(str(R.string.conn_wifi)) {
+    fun connectWifi() = connect(str(R.string.conn_wifi), "wifi_" + settings.value.wifiHost.trim()) { proto ->
         val s = settings.value
         val host = s.wifiHost.trim()
         val port = s.wifiPort.toIntOrNull()
@@ -135,7 +190,9 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         }
         val socket = wifi?.socketFactory?.createSocket() ?: Socket()
         socket.connect(InetSocketAddress(host, port), 6000)
-        Elm327(socket.getInputStream(), socket.getOutputStream()) { runCatching { socket.close() } }
+        // بدون هذا تجمّع خوارزمية Nagle الأوامر الصغيرة وتؤخرها (~40-200ms لكل طلب)
+        runCatching { socket.tcpNoDelay = true }
+        Elm327(socket.getInputStream(), socket.getOutputStream(), { runCatching { socket.close() } }, proto)
     }
 
     /** عنوان IPv4 حرفي ضمن النطاقات الخاصة (10.x و172.16-31.x و192.168.x و169.254.x). */
@@ -152,16 +209,19 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             (n[0] == 169 && n[1] == 254)
     }
 
-    private fun connect(name: String, open: suspend () -> Elm327) {
+    private fun connect(name: String, key: String, open: suspend (String?) -> Elm327) {
         if (conn.value is Conn.Connecting) return
         disconnect()
         conn.value = Conn.Connecting
         connectJob = viewModelScope.launch {
             var opened: Elm327? = null
             try {
-                val e = withContext(Dispatchers.IO) { open().also { opened = it } }
+                val saved = runCatching { prefs.getString("proto_$key", null) }.getOrNull()
+                val e = withContext(Dispatchers.IO) { open(saved).also { opened = it } }
                 val ok = e.init()
                 if (!ok) throw IOException(str(R.string.conn_no_answer))
+                // نحفظ البروتوكول الذي نجح ليكون الاتصال القادم فورياً
+                e.protocolCode?.let { c -> runCatching { prefs.edit().putString("proto_$key", c).apply() } }
                 e.setEcu(ecu.value.address)
                 supported = e.readSupportedPids().takeIf { it.isNotEmpty() }
                 elm = e
@@ -278,23 +338,41 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                         val e = elm ?: break
                         val sup = supported
                         cycle++
+                        // نسأل فقط عن الحساسات المعروضة فعلاً (الحالة + الحساسات المختارة)، فلا يضيع
+                        // وقت الجهاز على بيانات لا يراها المستخدم.
+                        val wanted = HashSet<Pid>().apply {
+                            dash.value.forEach { add(it.pid) }
+                            addAll(sensorSel.value)
+                            add(Pid.DIST_CLEAR); add(Pid.RUNTIME_CLEAR)
+                        }
+                        val newAvail = HashMap<Pid, PidState>()
+                        val newRaw = HashMap<Pid, String>()
+                        val due = ArrayList<Pid>()
                         for (p in Pid.entries) {
                             // لا نسأل عن حساس لم تعلن الوحدة دعمه
                             if (sup != null && p.id !in sup) {
-                                if (available.value[p] != PidState.UNSUPPORTED) {
-                                    available.update { it + (p to PidState.UNSUPPORTED) }
-                                }
+                                if (available.value[p] != PidState.UNSUPPORTED) newAvail[p] = PidState.UNSUPPORTED
                                 continue
                             }
+                            if (p !in wanted) continue
+                            // الحساسات السريعة (دورات/سرعة/خانق) كل دورة، والبطيئة (حرارة/وقود) أقل تكراراً.
+                            // الدورة الأولى تقرأ الكل كي تظهر كل القيم فوراً.
+                            val period = pollPeriod(p)
+                            val neverRead = available.value[p] == null
+                            if (cycle > 1 && !neverRead && cycle % period != 0) continue
                             // حساس فشل 3 مرات: نعيد تجربته كل 10 دورات فقط بدل إبطاء الباقي
                             if ((misses[p] ?: 0) >= 3 && cycle % 10 != 0) continue
-                            val (v, raw) = e.readPidRaw(p)
+                            due += p
+                        }
+                        val asked = due.size
+                        for ((p, res) in e.readPids(due)) {
+                            val (v, raw) = res
                             // الخام يُعرض حتى لو رُفضت القيمة: هو الدليل على سبب الرفض
-                            if (raw.isNotEmpty()) rawHex.update { it + (p to raw) }
+                            if (raw.isNotEmpty()) newRaw[p] = raw
                             if (v == null) {
                                 val n = (misses[p] ?: 0) + 1
                                 misses[p] = n
-                                available.update { it + (p to PidState.INVALID) }
+                                newAvail[p] = PidState.INVALID
                                 // بعد 3 فشلات متتالية لا نُبقي آخر قيمة على الشاشة: القيمة القديمة المجمّدة
                                 // أسوأ من «--» لأنها تبدو حيّة وهي ليست كذلك.
                                 if (n >= 3) {
@@ -303,10 +381,16 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                             } else {
                                 misses[p] = 0
-                                available.update { it + (p to PidState.OK) }
-                                publish(p, v)
+                                newAvail[p] = PidState.OK
+                                publish(p, v)   // القيمة تظهر فور وصولها دون انتظار بقية الدورة
                             }
                         }
+                        // الحالة الثانوية تُنشر مرة واحدة لكل دورة بدل تحديث خريطة جديدة لكل حساس
+                        if (newAvail.isNotEmpty()) available.update { it + newAvail }
+                        if (newRaw.isNotEmpty()) rawHex.update { it + newRaw }
+                        // لا انتظار ثابت: الجهاز نفسه هو عنق الزجاجة. نرتاح فقط إن لم نسأل شيئاً.
+                        if (asked == 0) delay(100)
+                        continue
                     }
                     delay(120)
                 }
@@ -324,11 +408,23 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** عدّادات تراكمية تُعرض كما وردت بدون تنعيم (التنعيم يجعلها متأخرة عن قيمتها الحقيقية). */
-    private val exactValues = setOf(Pid.RUNTIME, Pid.DIST_MIL, Pid.DIST_CLEAR)
+    private val exactValues = setOf(Pid.RUNTIME, Pid.DIST_MIL, Pid.DIST_CLEAR, Pid.RUNTIME_CLEAR)
+
+    /** كل كم دورة يُقرأ الحساس: 1 = كل دورة (سريع التغيّر)، 4 = متوسط، 20 = بطيء التغيّر/تراكمي. */
+    private fun pollPeriod(p: Pid): Int = when (p) {
+        Pid.RPM, Pid.SPEED, Pid.THROTTLE, Pid.CMD_THROTTLE, Pid.LOAD, Pid.MAF, Pid.MAP, Pid.TIMING -> 1
+        Pid.COOLANT, Pid.INTAKE_TEMP, Pid.VOLTS, Pid.SHORT_TRIM, Pid.LONG_TRIM,
+        Pid.FUEL_PRESSURE, Pid.ECONOMY -> 4
+        else -> 20
+    }
+
+    /** الحساسات التي تتغير بسرعة: تنعيمها أخف كي لا تتأخر القيمة المعروضة عن الحقيقية. */
+    private val snappy = setOf(Pid.RPM, Pid.SPEED, Pid.THROTTLE, Pid.CMD_THROTTLE, Pid.LOAD, Pid.MAF, Pid.MAP)
 
     private fun publish(p: Pid, raw: Float) {
         val prev = smoothed[p]
-        val shown = if (prev == null || p in exactValues) raw else prev + (raw - prev) * 0.45f
+        val alpha = if (p in snappy) 0.75f else 0.45f
+        val shown = if (prev == null || p in exactValues) raw else prev + (raw - prev) * alpha
         smoothed[p] = shown
         live.update { it + (p to shown) }
     }
@@ -359,6 +455,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             Pid.RUNTIME to 8123f + t * 8f,
             Pid.DIST_MIL to 0f,
             Pid.DIST_CLEAR to 14320f,
+            Pid.RUNTIME_CLEAR to 5230f,
         )
         values.forEach { (p, v) ->
             available.update { it + (p to PidState.OK) }
@@ -373,7 +470,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         if (e == null) {
             // بدون اتصال حقيقي: وضع المحاكاة يعرض أكواداً تجريبية، وغير ذلك لا نعرض أي نتيجة
             faults.value = if (settings.value.demo) {
-                FaultUi(done = true, mil = true, items = listOf(Fault("P0420", false), Fault("P0171", true)))
+                FaultUi(done = true, mil = true, items = listOf(Fault("P0420", false), Fault("P0171", true)), permanent = emptyList())
             } else {
                 FaultUi()
             }
@@ -389,6 +486,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             val status = e.readStatus()
             val stored = e.readDtcs("03")
             val pending = e.readDtcs("07")
+            val permanent = e.readDtcs("0A")
             // انقطع الاتصال أو تغيّرت الوحدة أثناء القراءة: النتيجة لا تخص الحالة الحالية
             if (elm !== e || ecu.value != ecuAtStart) return
             // رد «03» غير مؤكد (null) نقبله كـ «لا أعطال» فقط إذا أكدت حالة الوحدة (0101) أن العدد صفر
@@ -403,6 +501,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                     items = (confirmed.map { Fault(it, false) } + pending.orEmpty().map { Fault(it, true) })
                         .distinctBy { it.code },
                     clearFailed = clearFailed,
+                    permanent = permanent,
                 )
             }
         } catch (ex: CancellationException) {
@@ -446,6 +545,15 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                     e.readFreezeFrame(p)?.let { freeze[p] = it }
                 }
                 val vin = e.readVin()
+                val cycle = e.readMonitorsThisCycle()
+                val tests = e.readMode06()
+                val mode09 = e.readSupportedIds("09")
+                val counters = if (mode09?.contains(0x08) == true) e.readPerformanceCounters() else null
+                val opData = mutableMapOf<Pid, Float>()
+                listOf(Pid.RUNTIME, Pid.DIST_MIL, Pid.MIL_TIME, Pid.WARMUPS, Pid.DIST_CLEAR, Pid.RUNTIME_CLEAR).forEach { p ->
+                    e.readPidRaw(p).first?.let { opData[p] = it }
+                }
+                val serviceCount = e.readSupportedIds("08")?.size
                 if (elm !== e || ecu.value != ecuAtStart) return@launch
                 diag.value = if (status == null) {
                     DiagUi(done = true, error = true, freeze = freeze, voltage = e.moduleVoltage, vin = vin)
@@ -460,6 +568,11 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                         freeze = freeze,
                         voltage = e.moduleVoltage,
                         vin = vin,
+                        thisCycle = cycle?.map { it.name to it.status },
+                        tests = tests,
+                        counters = counters,
+                        opData = opData,
+                        serviceCount = serviceCount,
                     )
                 }
             } catch (ex: CancellationException) {
@@ -487,6 +600,15 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         ),
         freeze = mapOf(Pid.RPM to 2150f, Pid.SPEED to 62f, Pid.COOLANT to 91f, Pid.LOAD to 47.5f, Pid.VOLTS to 14.1f),
         voltage = 14.1f,
+        thisCycle = listOf("كشف الاحتراق العشوائي" to 2, "نظام الوقود" to 2, "الكتلايزر" to 1, "حساس الأوكسجين" to 1),
+        tests = listOf(
+            Elm327.MonitorTest(0x21, 0x01, 120, 0, 500),
+            Elm327.MonitorTest(0x01, 0x07, 900, 0, 800),
+            Elm327.MonitorTest(0xA1, 0x0B, 0, 0, 20),
+        ),
+        counters = listOf("عدد مرات تشغيل المحرك" to 312, "الكتلايزر 1: اكتمل" to 148, "الكتلايزر 1: ظروف الفحص" to 160),
+        opData = mapOf(Pid.RUNTIME to 1840f, Pid.DIST_MIL to 126f, Pid.WARMUPS to 18f, Pid.DIST_CLEAR to 210f, Pid.RUNTIME_CLEAR to 95f),
+        serviceCount = 4,
     )
 
     override fun onCleared() {

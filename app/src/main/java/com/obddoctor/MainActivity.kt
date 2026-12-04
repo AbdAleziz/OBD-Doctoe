@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        runCatching { com.obddoctor.obd.DtcDb.init(applicationContext) }
         setContent { AppTheme { App(vm) } }
         // حماية من التراكب (Tapjacking): تُتجاهل اللمسات إذا كانت نافذة أخرى تغطي التطبيق
         window.decorView.filterTouchesWhenObscured = true

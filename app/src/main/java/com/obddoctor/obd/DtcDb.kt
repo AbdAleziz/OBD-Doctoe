@@ -1,12 +1,33 @@
 package com.obddoctor.obd
 
+import android.content.Context
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
 enum class Severity(val ar: String) { LOW("منخفضة"), MEDIUM("متوسطة"), HIGH("عالية") }
 
-data class DtcInfo(val title: String, val severity: Severity, val advice: String)
+/**
+ * @param translated true للأكواد المكتوبة بالعربية يدوياً، false للأكواد المستوردة (وصفها بالإنجليزية).
+ * @param makers الشركات المصنّعة للأكواد الخاصة بالشركة (فارغ للأكواد القياسية).
+ */
+data class DtcInfo(
+    val title: String,
+    val severity: Severity,
+    val advice: String,
+    val translated: Boolean = true,
+    val makers: String = "",
+)
 
-/** قاعدة الأكواد الشائعة مع الشرح والإجراء المقترح. */
+/**
+ * قاعدة الأكواد، على ثلاث طبقات مرتبة حسب الأولوية:
+ *  1) أكواد شائعة مكتوبة بالعربية مع نصيحة (curated).
+ *  2) أكواد SAE J2012 القياسية: assets/dtc/generic.tsv  (code \t description)
+ *  3) أكواد خاصة بالشركات:     assets/dtc/specific.tsv (code \t makers \t description)
+ *
+ * مصدر الملفين: https://github.com/Wal33D/dtc-database (رخصة MIT).
+ */
 object DtcDb {
-    private val db: Map<String, DtcInfo> = buildMap {
+    private val curated: Map<String, DtcInfo> = buildMap {
         put("P0300", DtcInfo("احتراق عشوائي في عدة اسطوانات", Severity.HIGH,
             "خفف السرعة وافحص البواجي والكويلات. الاستمرار قد يتلف الكتلايزر."))
         for (n in 1..8) put("P030$n", DtcInfo("عدم احتراق في الاسطوانة $n", Severity.HIGH,
@@ -101,5 +122,95 @@ object DtcDb {
             "افحص مضخة الوقود ومرشحها."))
     }
 
-    fun find(code: String): DtcInfo? = db[code]
+    private var imported: Map<String, List<DtcInfo>> = emptyMap()
+    private var sorted: List<String> = curated.keys.sorted()
+
+    @Volatile private var loaded = false
+
+    /** يحمّل الملفات من assets مرة واحدة. عند الفشل تبقى الأكواد العربية المكتوبة يدوياً تعمل. */
+    @Synchronized
+    fun init(context: Context) {
+        if (loaded) return
+        runCatching {
+            val map = HashMap<String, MutableList<DtcInfo>>(16384)
+            readTsv(context, "dtc/generic.tsv") { cols ->
+                if (cols.size >= 2) add(map, cols[0], "", cols[1])
+            }
+            readTsv(context, "dtc/specific.tsv") { cols ->
+                if (cols.size >= 3) add(map, cols[0], cols[1], cols[2])
+            }
+            imported = map
+            sorted = (map.keys + curated.keys).toSortedSet().toList()
+        }
+        loaded = true
+    }
+
+    private fun readTsv(context: Context, path: String, onRow: (List<String>) -> Unit) {
+        context.assets.open(path).use { s ->
+            BufferedReader(InputStreamReader(s, Charsets.UTF_8)).forEachLine { line ->
+                if (line.isNotBlank()) onRow(line.split('\t'))
+            }
+        }
+    }
+
+    private fun add(map: MutableMap<String, MutableList<DtcInfo>>, code: String, makers: String, title: String) {
+        map.getOrPut(code) { ArrayList(1) }.add(
+            DtcInfo(title, guessSeverity(title), adviceFor(code), translated = false, makers = makers),
+        )
+    }
+
+    /** تقدير تقريبي للخطورة من نص الوصف الإنجليزي. الأكواد العربية اليدوية لها تقييمها الخاص. */
+    private fun guessSeverity(t: String): Severity {
+        val s = t.lowercase()
+        return when {
+            HIGH_WORDS.any { it in s } -> Severity.HIGH
+            LOW_WORDS.any { it in s } -> Severity.LOW
+            else -> Severity.MEDIUM
+        }
+    }
+
+    private val HIGH_WORDS = listOf(
+        "misfire", "oil pressure", "overtemp", "overheat", "airbag", "air bag", "deployment", "squib",
+        "restraint", "brake", "steering", "fuel leak", "fire", "stalling",
+    )
+    private val LOW_WORDS = listOf(
+        "evap", "purge", "fuel cap", "gas cap", "lamp", "bulb", "radio", "antenna", "cigar", "seat heater",
+        "mirror", "sunroof", "wiper", "clock", "horn",
+    )
+
+    private fun adviceFor(code: String): String = when (code.firstOrNull()) {
+        'P' -> "افحص الأسلاك والفيش والجزء المذكور أولاً. إذا استمر الكود بعد المسح راجع دليل الصيانة لسيارتك."
+        'B' -> "عطل في أنظمة الهيكل (الوسائد، المقاعد، الإضاءة...). افحص الدائرة والفيش، وراجع فني إذا كان الكود يخص الوسائد الهوائية."
+        'C' -> "عطل في أنظمة الشاسيه (الفرامل، ABS، التوجيه). افحص الحساسات والأسلاك، ولا تهمل الكود لأنه يمس السلامة."
+        'U' -> "عطل اتصال بين وحدات التحكم. افحص البطارية والأرضي والفيوزات وأسلاك الشبكة (CAN)."
+        else -> "راجع دليل الصيانة لسيارتك."
+    }
+
+    /** الوصف الأساسي للكود: العربي اليدوي إن وُجد، وإلا أول وصف مستورد. */
+    fun find(code: String): DtcInfo? = curated[code] ?: imported[code]?.firstOrNull()
+
+    /** كل الأوصاف المتاحة للكود (الأكواد الخاصة قد يختلف معناها بين الشركات). */
+    fun findAll(code: String): List<DtcInfo> =
+        curated[code]?.let { listOf(it) } ?: imported[code].orEmpty()
+
+    /** عدد الأكواد الفريدة. */
+    val size: Int get() = sorted.size
+
+    /** عدد الأكواد حسب النظام: P محرك/ناقل، B هيكل، C شاسيه، U شبكة. */
+    fun countBySystem(system: Char): Int = sorted.count { it[0] == system }
+
+    /** كل الأكواد مرتبة، مع بحث اختياري بالكود أو الوصف أو الشركة، وفلتر اختياري بالنظام. */
+    fun search(q: String, system: Char? = null): List<Pair<String, DtcInfo>> {
+        val t = q.trim().uppercase()
+        val out = ArrayList<Pair<String, DtcInfo>>()
+        for (code in sorted) {
+            if (system != null && code[0] != system) continue
+            val infos = findAll(code)
+            val primary = infos.firstOrNull() ?: continue
+            val hit = t.isEmpty() || code.contains(t) ||
+                infos.any { it.title.uppercase().contains(t) || it.makers.uppercase().contains(t) }
+            if (hit) out.add(code to primary)
+        }
+        return out
+    }
 }

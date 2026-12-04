@@ -44,4 +44,7 @@ enum class Pid(
     ECONOMY("5E", "معدل استهلاك الوقود", "L/h", 2, 0f, 3276.75f, 2, Group.FUEL, { b -> (b[0] * 256 + b[1]) / 20f }),
     DIST_MIL("21", "مسافة مع لمبة المحرك", "km", 2, 0f, 65535f, 0, Group.OTHER, { b -> (b[0] * 256 + b[1]).toFloat() }),
     DIST_CLEAR("31", "مسافة منذ تصفير الأكواد", "km", 2, 0f, 65535f, 0, Group.OTHER, { b -> (b[0] * 256 + b[1]).toFloat() }),
+    WARMUPS("30", "عدد مرات التسخين منذ تصفير الأكواد", "", 1, 0f, 255f, 0, Group.OTHER, { b -> b[0].toFloat() }),
+    MIL_TIME("4D", "زمن تشغيل لمبة المحرك", "min", 2, 0f, 65535f, 0, Group.OTHER, { b -> (b[0] * 256 + b[1]).toFloat() }),
+    RUNTIME_CLEAR("4E", "زمن التشغيل منذ تصفير الأكواد", "min", 2, 0f, 65535f, 0, Group.OTHER, { b -> (b[0] * 256 + b[1]).toFloat() }),
 }

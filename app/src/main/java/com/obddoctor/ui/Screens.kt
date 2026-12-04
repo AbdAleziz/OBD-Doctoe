@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,11 @@ fun App(vm: ObdViewModel) {
     val ecu by vm.ecu.collectAsStateWithLifecycle()
     var showConnect by rememberSaveable { mutableStateOf(false) }
     var ecuMenu by rememberSaveable { mutableStateOf(false) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val sensorSel by vm.sensorSel.collectAsStateWithLifecycle()
+    val liveNow by vm.live.collectAsStateWithLifecycle()
+    val shareHeader = stringResource(R.string.sensors_share_header)
 
     BackHandler(tab != Tab.STATUS) { tab = Tab.STATUS }
 
@@ -68,13 +74,36 @@ fun App(vm: ObdViewModel) {
                             ecuLabel = ecu.ar,
                             onEcuClick = { ecuMenu = true },
                             trailing = {
-                                IconButton(onClick = { showConnect = true }) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_link),
-                                        contentDescription = stringResource(R.string.conn_sheet_title),
-                                        tint = Ink.textDim,
-                                        modifier = Modifier.size(24.dp),
-                                    )
+                                if (tab == Tab.SENSORS) {
+                                    Row {
+                                        IconButton(onClick = {
+                                            shareSensors(context, sensorsShareText(shareHeader, sensorSel, liveNow))
+                                        }) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_send),
+                                                contentDescription = stringResource(R.string.sensors_share),
+                                                tint = Ink.textDim,
+                                                modifier = Modifier.size(28.dp),
+                                            )
+                                        }
+                                        IconButton(onClick = { showPicker = true }) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_add),
+                                                contentDescription = stringResource(R.string.sensors_add_cd),
+                                                tint = Ink.textDim,
+                                                modifier = Modifier.size(30.dp),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    IconButton(onClick = { showConnect = true }) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_link),
+                                            contentDescription = stringResource(R.string.conn_sheet_title),
+                                            tint = Ink.textDim,
+                                            modifier = Modifier.size(30.dp),
+                                        )
+                                    }
                                 }
                             },
                         )
@@ -102,7 +131,7 @@ fun App(vm: ObdViewModel) {
                         Tab.STATUS -> StatusScreen(vm) { showConnect = true }
                         Tab.CODES -> FaultsScreen(vm) { showConnect = true }
                         Tab.DIAG -> DiagnosticsScreen(vm) { showConnect = true }
-                        Tab.SENSORS -> SensorsScreen(vm)
+                        Tab.SENSORS -> SensorsScreen(vm) { showConnect = true }
                         Tab.EXTRA -> ExtrasScreen(vm) { showConnect = true }
                     }
                 }
@@ -112,6 +141,7 @@ fun App(vm: ObdViewModel) {
     }
 
     if (showConnect) ConnectSheet(vm) { showConnect = false }
+    if (showPicker) SensorPickerDialog(vm) { showPicker = false }
 }
 
 @Composable
@@ -143,13 +173,13 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                         painterResource(t.icon),
                         contentDescription = null,
                         tint = if (active) Ink.text else Ink.muted,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     stringResource(t.label),
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     color = if (active) Ink.text else Ink.muted,
                     maxLines = 1,
                     fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
@@ -176,6 +206,6 @@ fun ConnectionBanner(conn: Conn, extra: String? = null) {
     ) {
         Dot(color)
         Spacer(Modifier.size(8.dp))
-        Text(text, fontSize = 13.sp, color = Ink.muted)
+        Text(text, fontSize = 15.sp, color = Ink.muted)
     }
 }

@@ -53,7 +53,7 @@ fun TopBar(
         Text(
             title,
             Modifier.align(Alignment.Center),
-            fontSize = 25.sp,
+            fontSize = 28.sp,
             fontWeight = FontWeight.Medium,
             color = Ink.accent,
         )
@@ -64,12 +64,12 @@ fun TopBar(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(ecuLabel, fontSize = 16.sp, color = Ink.muted)
+            Text(ecuLabel, fontSize = 18.sp, color = Ink.muted)
             Icon(
                 painterResource(R.drawable.ic_chevron_down),
                 contentDescription = null,
                 tint = Ink.muted,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(24.dp),
             )
         }
         if (trailing != null) Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
@@ -260,7 +260,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         modifier.padding(top = 18.dp, bottom = 8.dp),
-        fontSize = 15.sp,
+        fontSize = 18.sp,
         color = Ink.muted,
         fontWeight = FontWeight.Medium,
     )
@@ -288,10 +288,10 @@ fun InfoRow(label: String, value: String, valueColor: Color = Ink.text, mono: Bo
             .padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 15.sp, color = Ink.textDim, modifier = Modifier.weight(1f))
+        Text(label, fontSize = 17.sp, color = Ink.textDim, modifier = Modifier.weight(1f))
         Text(
             value,
-            fontSize = 15.sp,
+            fontSize = 17.sp,
             color = valueColor,
             fontFamily = if (mono) Mono else FontFamily.Default,
         )
@@ -308,7 +308,7 @@ fun Pill(text: String, color: Color, modifier: Modifier = Modifier) {
             .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        Text(text, fontSize = 12.sp, color = color)
+        Text(text, fontSize = 14.sp, color = color)
     }
 }
 
