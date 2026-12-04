@@ -47,23 +47,31 @@ jobs:
             exit 1
           fi
 
-      - name: بناء الـ APK
+      - name: بناء الـ APK (كل المعالجات)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: تسمية ملف الـ APK
+      - name: تسمية ملفات الـ APK
         run: |
           mkdir -p release
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK" "release/ObdDoctor-${APP_VERSION_NAME}.apk"
+          shopt -s nullglob
+          for APK in app/build/outputs/apk/release/*.apk; do
+            ABI=$(basename "$APK" .apk | sed -E 's/^app-//; s/-release.*$//')
+            cp "$APK" "release/ObdDoctor-${APP_VERSION_NAME}-${ABI}.apk"
+          done
+          COUNT=$(ls release/*.apk 2>/dev/null | wc -l)
+          if [ "$COUNT" -lt 5 ]; then
+            echo "المتوقع 5 ملفات APK لكن وُجد $COUNT" >&2
+            exit 1
+          fi
           ls -l release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: obd-doctor-apk
+          name: obd-doctor-apks
           path: release/*.apk
           if-no-files-found: error
 
