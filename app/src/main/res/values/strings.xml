@@ -110,4 +110,7 @@
     <string name="conn_no_permission">صلاحية البلوتوث غير ممنوحة. اسمح بها من إعدادات التطبيق.</string>
     <string name="conn_bad_host">عنوان الواي فاي لازم يكون عنوان شبكة محلية مثل 192.168.0.10</string>
     <string name="conn_bad_port">رقم المنفذ غير صحيح (من 1 إلى 65535)</string>
+    <string name="crash_title">حدث خطأ عند تشغيل التطبيق. اضغط «نسخ التقرير» وأرسله للمطوّر.</string>
+    <string name="crash_copy">نسخ التقرير</string>
+    <string name="crash_retry">تشغيل التطبيق من جديد</string>
 </resources>

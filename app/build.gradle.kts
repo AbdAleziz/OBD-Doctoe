@@ -36,9 +36,9 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
         release {
-            // تشفيش الأسماء وتصغير الكود والموارد: يصعّب الهندسة العكسية ويقلل حجم الـ APK
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // معطّل مؤقتاً لعزل سبب إغلاق التطبيق عند الفتح. يُعاد تفعيله (true) بعد التأكد.
+            isMinifyEnabled = false
+            isShrinkResources = false
             isDebuggable = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
