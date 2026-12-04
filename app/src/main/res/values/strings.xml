@@ -1,3 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">فاحص</string>
+    <string name="app_name">OBD Doctor</string>
+
+    <!-- التبويبات -->
+    <string name="tab_status">الحالة</string>
+    <string name="tab_codes">رموز الأعطال</string>
+    <string name="tab_diag">الفحص</string>
+    <string name="tab_sensors">الحساسات</string>
+    <string name="tab_extra">إضافات</string>
+
+    <string name="title_status">الحالة</string>
+    <string name="title_codes">رموز الأعطال</string>
+    <string name="title_diag">الفحص</string>
+    <string name="title_sensors">الحساسات</string>
+    <string name="title_extra">إضافات</string>
+
+    <!-- عام -->
+    <string name="cancel">إلغاء</string>
+    <string name="loading">جارٍ القراءة…</string>
+
+    <!-- الاتصال -->
+    <string name="conn_sheet_title">الاتصال بجهاز ELM327</string>
+    <string name="conn_bluetooth">بلوتوث</string>
+    <string name="conn_wifi">واي فاي</string>
+    <string name="conn_no_paired">ما في أجهزة بلوتوث مقترنة. اقرن جهاز ELM327 من إعدادات الهاتف أولاً (الرمز غالباً 1234 أو 0000).</string>
+    <string name="conn_refresh">تحديث قائمة الأجهزة</string>
+    <string name="conn_host">عنوان الواي فاي</string>
+    <string name="conn_port">المنفذ</string>
+    <string name="conn_connect">اتصال</string>
+    <string name="conn_disconnect">قطع الاتصال</string>
+    <string name="conn_connecting">جارٍ الاتصال…</string>
+    <string name="conn_idle">غير متصل</string>
+    <string name="conn_connected">متصل بـ %1$s</string>
+    <string name="conn_failed">فشل الاتصال</string>
+    <string name="conn_lost">انقطع الاتصال بالجهاز</string>
+    <string name="conn_no_answer">الجهاز ما رد على السيارة. شغّل المفتاح (ON) وجرب مرة ثانية.</string>
+    <string name="conn_address">عنوان الوحدة</string>
+
+    <!-- اختيار الوحدة -->
+
+    <!-- الحالة -->
+    <string name="status_disconnected_title">لا يوجد اتصال بجهاز ELM327</string>
+    <string name="status_disconnected_body">افتح قائمة الاتصال من أيقونة الرابط في الأعلى، ثم اختر جهاز البلوتوث أو أدخل عنوان الواي فاي.</string>
+    <string name="status_open_conn">فتح الاتصال</string>
+    <string name="status_demo_badge">وضع المحاكاة</string>
+    <string name="status_section_main">القراءات الأساسية</string>
+    <string name="status_section_more">قراءات إضافية</string>
+    <string name="status_gauge_rpm">عداد دورات المحرك</string>
+    <string name="status_gauge_speed">عداد السرعة</string>
+
+    <!-- الأعطال -->
+    <string name="faults_none">ما في أعطال مخزنة</string>
+    <string name="faults_count">عدد الأعطال: %1$d</string>
+    <string name="faults_mil_on">لمبة المحرك (MIL) شغالة</string>
+    <string name="faults_mil_off">لمبة المحرك (MIL) مطفية</string>
+    <string name="faults_rescan">إعادة الفحص</string>
+    <string name="faults_clear">مسح الأعطال</string>
+    <string name="faults_clear_title">مسح الأكواد؟</string>
+    <string name="faults_clear_body">راح تنطفئ لمبة المحرك وتُصفَّر جاهزية الفحوصات. إذا العطل موجود فعلاً راح يرجع. سجّل الأكواد قبل المسح.</string>
+    <string name="faults_clear_confirm">مسح</string>
+    <string name="faults_pending">قيد الانتظار</string>
+    <string name="faults_clear_failed">الوحدة لم تقبل أمر المسح. جرّب والمفتاح على ON والمحرك مطفأ، ثم أعد الفحص.</string>
+    <string name="read_failed">تعذّرت القراءة من وحدة التحكم. تأكد أن المفتاح على ON وأن الوحدة المختارة تدعم OBD-II، ثم أعد المحاولة. (هذا ليس تأكيداً بخلو السيارة من الأعطال)</string>
+    <string name="faults_unknown">الكود غير موجود في القاعدة المحلية</string>
+    <string name="faults_search_hint">ابحث عن الكود حسب نوع سيارتك.</string>
+
+    <!-- الفحص -->
+    <string name="diag_run">تشغيل الفحص</string>
+    <string name="diag_status">حالة وحدة التحكم</string>
+    <string name="diag_count">عدد الأكواد</string>
+    <string name="diag_complete">الفحوصات اكتملت</string>
+    <string name="diag_incomplete">فحوصات لم تكتمل</string>
+    <string name="diag_ready">جاهز</string>
+    <string name="diag_not_ready">غير جاهز</string>
+    <string name="diag_not_supported">غير مدعوم</string>
+    <string name="diag_readiness">جاهزية الفحوصات (Readiness)</string>
+    <string name="diag_freeze">إطار التجميد (لحظة تسجيل العطل)</string>
+    <string name="diag_voltage">جهد وحدة التحكم</string>
+    <string name="diag_empty">لم تُقرأ بيانات بعد. اضغط «تشغيل الفحص».</string>
+    <string name="diag_vin">رقم الهيكل (VIN)</string>
+
+    <!-- الحساسات -->
+    <string name="sensors_hint">كل القراءات المباشرة من وحدة التحكم مع القيم الخام للتأكد من الدقة.</string>
+    <string name="sensors_available">متوفر</string>
+    <string name="sensors_unsupported">غير مدعوم في هذه السيارة</string>
+    <string name="sensors_invalid">لا توجد قراءة صالحة</string>
+
+    <!-- إضافات -->
+    <string name="extra_connection">الاتصال</string>
+    <string name="extra_units">الوحدات</string>
+    <string name="extra_demo">وضع المحاكاة</string>
+    <string name="extra_demo_desc">يعرض قياسات تجريبية لمعاينة شكل التطبيق بدون سيارة.</string>
+    <string name="extra_units_kmh">كم/ساعة</string>
+    <string name="extra_units_mph">ميل/ساعة</string>
+    <string name="extra_about">عن التطبيق</string>
+    <string name="extra_about_body">OBD Doctor — تطبيق تشخيص سيارات عربي يعمل مع أجهزة ELM327 (بلوتوث أو واي فاي). يقرأ بيانات المحرك والأكواد المخزنة وجاهزية الفحوصات، ويعرض كل قيمة مع تحقق من صلاحيتها قبل اعتمادها.</string>
+    <string name="extra_developer">المطوّر</string>
+    <string name="extra_developer_name">عبدالعزيز</string>
+    <string name="extra_contact_user">@AbdAleziz_1</string>
+    <string name="extra_copyright">حقوق الطبع © 2026 عبدالعزيز — مرخّص برخصة MIT</string>
+    <string name="extra_tips">نصائح</string>
+    <string name="extra_tips_body">• شغّل المفتاح قبل القراءة.
+• لو ظهر «غير متوفر» فالسيارة لا تدعم هذا الحساس.
+• اقرأ الأكواد قبل مسحها.
+• عند استخدام واي فاي: اتصل أولاً بشبكة الواي فاي الخاصة بجهاز ELM327 من إعدادات الهاتف.</string>
+    <string name="yes">نعم</string>
+    <string name="no">لا</string>
+    <string name="conn_connected_short">متصل</string>
+    <string name="conn_no_permission">صلاحية البلوتوث غير ممنوحة. اسمح بها من إعدادات التطبيق.</string>
+    <string name="conn_bad_host">عنوان الواي فاي لازم يكون عنوان شبكة محلية مثل 192.168.0.10</string>
+    <string name="conn_bad_port">رقم المنفذ غير صحيح (من 1 إلى 65535)</string>
 </resources>

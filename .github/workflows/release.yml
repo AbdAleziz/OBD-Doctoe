@@ -8,24 +8,39 @@ on:
       version_name:
         description: "رقم الإصدار (مثال: 1.0.0)"
         required: true
-        default: "0.1.0"
+        default: "1.0.0"
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: تحديد رقم الإصدار
         id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION_NAME="${{ inputs.version_name }}"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            VERSION_NAME="${INPUT_VERSION#v}"
           else
-            VERSION_NAME="${GITHUB_REF_NAME#v}"
+            VERSION_NAME="${REF_NAME#v}"
+          fi
+          if ! echo "$VERSION_NAME" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "رقم إصدار غير صالح: $VERSION_NAME" >&2
+            exit 1
           fi
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
@@ -35,26 +50,47 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v3
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+
+      # اختياري: لو أضفت الأسرار KEYSTORE_BASE64 و KEYSTORE_PASSWORD و KEY_ALIAS و KEY_PASSWORD
+      # يُوقَّع الـ APK بمفتاحك، وإلا يُوقَّع بمفتاح debug ويبقى قابلاً للتثبيت.
+      - name: تجهيز مفتاح التوقيع (إن وُجد)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: بناء الـ APK
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: gradle assembleDebug --no-daemon
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: حذف مفتاح التوقيع من الجهاز
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: تسمية ملف الـ APK بالإصدار
         run: |
           mkdir -p release
-          cp app/build/outputs/apk/debug/app-debug.apk \
-             "release/ObdDoctor-${{ steps.version.outputs.name }}.apk"
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" "release/ObdDoctor-${{ steps.version.outputs.name }}.apk"
+          ls -l release
 
       - name: نشر Release على GitHub
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
           name: ObdDoctor ${{ steps.version.outputs.name }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: release/*.apk

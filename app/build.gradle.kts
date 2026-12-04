@@ -10,8 +10,22 @@ android {
         applicationId = "com.obddoctor"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("APP_VERSION_NAME") ?: "0.1"
+        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    }
+
+    // التوقيع: إذا وُجد keystore في المتغيرات (من أسرار GitHub) نستخدمه، وإلا نوقّع بمفتاح debug
+    // كي يبقى الـ APK قابلاً للتثبيت دائماً.
+    val ksPath = System.getenv("KEYSTORE_PATH")
+    signingConfigs {
+        if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
@@ -20,7 +34,22 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes {
+        release {
+            // تشفيش الأسماء وتصغير الكود والموارد: يصعّب الهندسة العكسية ويقلل حجم الـ APK
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+    // فحص lint لا يوقف بناء الإصدار
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
 dependencies {

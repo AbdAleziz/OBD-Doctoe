@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- طبقة المقدمة لأيقونة التطبيق: حلقة + سيارة + نبضة تشخيص -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#93CDEB"
+        android:strokeWidth="5.5"
+        android:pathData="M54,20 A34,34 0 1,1 53.9,20" />
+    <group
+        android:pivotX="54"
+        android:pivotY="46"
+        android:scaleX="0.78"
+        android:scaleY="0.78"
+        android:translateY="-6">
+        <path
+            android:fillColor="#E2E3E8"
+            android:pathData="M41,50 L46.5,40.5 C47.6,38.8 49.4,37.8 51.4,37.8 L56.6,37.8 C58.6,37.8 60.4,38.8 61.5,40.5 L67,50 L71,51.6 C73,52.4 74,53.9 74,55.7 L74,62 C74,63.7 72.7,65 71,65 L67,65 L67,67.6 L61,67.6 L61,65 L47,65 L47,67.6 L41,67.6 L41,65 L37,65 C35.3,65 34,63.7 34,62 L34,55.7 C34,53.9 35,52.4 37,51.6 Z" />
+        <path
+            android:fillColor="#0C1417"
+            android:pathData="M46.8,48.5 L50.2,42.6 L57.8,42.6 L61.2,48.5 Z" />
+        <path
+            android:fillColor="#0C1417"
+            android:pathData="M46,58.5 L62,58.5 L62,61.5 L46,61.5 Z" />
+    </group>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#93CDEB"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M28,70 L42,70 L48,61 L54,79 L60,70 L80,70" />
+</vector>

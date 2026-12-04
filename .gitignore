@@ -3,3 +3,10 @@ build/
 *.iml
 local.properties
 .idea/
+*.apk
+*.jks
+*.keystore
+.DS_Store
+*.b64
+GITHUB_SECRETS.txt
+keystore*

@@ -1,21 +1,84 @@
 name: Build APK
 on:
   push:
+    branches: ["**"]
+  pull_request:
   workflow_dispatch:
+
+# مطلوب لنشر الإصدار تلقائياً في تبويب Releases
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_VERSION_NAME: 1.0.${{ github.run_number }}
+      APP_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v3
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
-      - run: gradle assembleDebug --no-daemon
+
+      # التوقيع بمفتاح ثابت (من أسرار GitHub) هو الشرط لتثبيت النسخة الجديدة فوق القديمة
+      - name: تجهيز مفتاح التوقيع
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          PUBLISHING: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          elif [ "$PUBLISHING" = "true" ]; then
+            echo "أسرار التوقيع غير موجودة. أضف KEYSTORE_BASE64 و KEYSTORE_PASSWORD و KEY_ALIAS و KEY_PASSWORD" >&2
+            echo "وإلا يُوقَّع الـ APK بمفتاح مؤقت ولن يُثبَّت فوق النسخة القديمة." >&2
+            exit 1
+          fi
+
+      - name: بناء الـ APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: تسمية ملف الـ APK
+        run: |
+          mkdir -p release
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" "release/ObdDoctor-${APP_VERSION_NAME}.apk"
+          ls -l release
+
       - uses: actions/upload-artifact@v4
         with:
-          name: obd-doctor-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: obd-doctor-apk
+          path: release/*.apk
+          if-no-files-found: error
+
+      - name: حذف مفتاح التوقيع من الجهاز
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      # بعد نجاح البناء على الفرع الرئيسي: ينشر الـ APK في تبويب Releases تلقائياً
+      - name: نشر Release على GitHub
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: ObdDoctor ${{ env.APP_VERSION_NAME }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release/*.apk

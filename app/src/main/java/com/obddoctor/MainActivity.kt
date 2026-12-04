@@ -20,5 +20,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent { AppTheme { App(vm) } }
+        // حماية من التراكب (Tapjacking): تُتجاهل اللمسات إذا كانت نافذة أخرى تغطي التطبيق
+        window.decorView.filterTouchesWhenObscured = true
     }
 }
