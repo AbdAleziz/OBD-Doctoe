@@ -89,19 +89,16 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
-      - name: تسمية ملفات الـ APK بالإصدار
+      - name: تسمية ملف الـ APK بالإصدار
         run: |
           mkdir -p release
           shopt -s nullglob
-          for APK in app/build/outputs/apk/release/*.apk; do
-            ABI=$(basename "$APK" .apk | sed -E 's/^app-//; s/-release.*$//')
-            cp "$APK" "release/ObdDoctor-${{ steps.version.outputs.name }}-${ABI}.apk"
-          done
-          COUNT=$(ls release/*.apk 2>/dev/null | wc -l)
-          if [ "$COUNT" -lt 5 ]; then
-            echo "المتوقع 5 ملفات APK لكن وُجد $COUNT" >&2
+          APKS=(app/build/outputs/apk/release/*.apk)
+          if [ "${#APKS[@]}" -ne 1 ]; then
+            echo "المتوقع ملف APK واحد لكن وُجد ${#APKS[@]}" >&2
             exit 1
           fi
+          cp "${APKS[0]}" "release/ObdDoctor-${{ steps.version.outputs.name }}.apk"
           ls -l release
 
       - uses: actions/upload-artifact@v4

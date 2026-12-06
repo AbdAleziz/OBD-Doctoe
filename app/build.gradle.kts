@@ -31,15 +31,7 @@ android {
             }
         }
     }
-    // نسخة APK منفصلة لكل معمارية معالج + نسخة universal تعمل على الجميع
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-            isUniversalApk = true
-        }
-    }
+    // ملف APK واحد يعمل على كل المعالجات (التطبيق لا يحوي مكتبات native)
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions {

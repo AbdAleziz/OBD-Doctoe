@@ -343,7 +343,7 @@ ObdDoctor/
 ```bash
 ./gradlew assembleDebug
 # الناتج: app/build/outputs/apk/debug/app-debug.apk
-# (assembleRelease ينتج 5 ملفات: لكل معمارية + universal)
+# (assembleRelease ينتج ملفاً واحداً: app/build/outputs/apk/release/app-release.apk ويعمل على كل المعالجات)
 ```
 
 بناء إصدار موقّع بمفتاحك (المتغيرات اختيارية؛ بدونها يُوقَّع بمفتاح debug):
@@ -392,8 +392,8 @@ retrace mapping.txt crash.txt   # retrace من أدوات Android SDK (cmdline-t
 
 | Workflow | المشغّل | الناتج |
 |---|---|---|
-| **Build APK** (`build.yml`) | `push` على `main`/`master` أو `pull_request` أو تشغيل يدوي | 5 ملفات APK (لكل معمارية + universal) في Artifacts باسم `obd-doctor-apks`، وعلى الفرع الرئيسي تُنشر أيضاً في Releases بوسم `build-N` |
-| **Release APK** (`release.yml`) | دفع Tag بصيغة `vX.Y.Z` أو تشغيل يدوي مع رقم الإصدار | GitHub Release يحوي 5 ملفات `ObdDoctor-X.Y.Z-<abi>.apk` (استخدم `universal` إن لم تكن متأكداً من معمارية جهازك) وملاحظات إصدار تلقائية |
+| **Build APK** (`build.yml`) | `push` على `main`/`master` أو `pull_request` أو تشغيل يدوي | ملف APK واحد (يعمل على كل الأجهزة) في Artifacts باسم `obd-doctor-apks`، وعلى الفرع الرئيسي تُنشر أيضاً في Releases بوسم `build-N` |
+| **Release APK** (`release.yml`) | دفع Tag بصيغة `vX.Y.Z` أو تشغيل يدوي مع رقم الإصدار | GitHub Release يحوي ملفاً واحداً `ObdDoctor-X.Y.Z.apk` يعمل على كل الأجهزة وملاحظات إصدار تلقائية |
 | **حارس حقوق الطبع** (`attribution-guard.yml`) | `push` على `main`/`master` أو `pull_request` أو تشغيل يدوي | فحص إلزامي بلا مخرجات: يفشل إن حُذفت نسبة المطوّر أو إشعار حقوق الطبع أو ملفَّا `LICENSE`/`RULES.md` — يمنع أي دمج يخالف [RULES.md](RULES.md) |
 
 **إصدار جديد:**
