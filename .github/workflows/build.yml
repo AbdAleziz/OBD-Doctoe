@@ -19,11 +19,16 @@ jobs:
     timeout-minutes: 30
     env:
       APP_VERSION_NAME: 1.0.${{ github.run_number }}
-      APP_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # رقم إصدار موحّد بين build.yml وrelease.yml: عدّاد run_number منفصل لكل workflow،
+      # فكان ممكناً أن يحمل Release رقماً أقل من نسخة مثبّتة فيفشل التحديث فوقها.
+      # الدقائق منذ 1970 تتزايد دائماً وتتسع في int حتى سنة 4000 تقريباً.
+      - name: رقم الإصدار الرقمي (versionCode)
+        run: echo "APP_VERSION_CODE=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -31,6 +36,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+
+      # اختبارات الوحدة أولاً: أي كسر في Elm327 أو قواعد البيانات يوقف البناء قبل إنتاج APK
+      - name: اختبارات الوحدة
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: رفع تقرير الاختبارات عند الفشل
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
 
       # التوقيع بمفتاح ثابت (من أسرار GitHub) هو الشرط لتثبيت النسخة الجديدة فوق القديمة
       - name: تجهيز مفتاح التوقيع
@@ -74,6 +91,13 @@ jobs:
           name: obd-doctor-apks
           path: release/*.apk
           if-no-files-found: error
+
+      # بدون mapping.txt تظهر أسطر تقرير الانهيار مبهمة (R8 يعيد تسمية الفئات)؛ يُستخدم مع retrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obd-doctor-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
 
       - name: حذف مفتاح التوقيع من الجهاز
         if: always()

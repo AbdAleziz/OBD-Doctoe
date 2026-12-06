@@ -43,7 +43,7 @@ jobs:
             exit 1
           fi
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "code=$(( $(date +%s) / 60 ))" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
         with:
@@ -53,6 +53,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+
+      - name: اختبارات الوحدة
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: رفع تقرير الاختبارات عند الفشل
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
 
       # اختياري: لو أضفت الأسرار KEYSTORE_BASE64 و KEYSTORE_PASSWORD و KEY_ALIAS و KEY_PASSWORD
       # يُوقَّع الـ APK بمفتاحك، وإلا يُوقَّع بمفتاح debug ويبقى قابلاً للتثبيت.
@@ -92,6 +103,12 @@ jobs:
             exit 1
           fi
           ls -l release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obd-doctor-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
 
       - name: نشر Release على GitHub
         uses: softprops/action-gh-release@v2

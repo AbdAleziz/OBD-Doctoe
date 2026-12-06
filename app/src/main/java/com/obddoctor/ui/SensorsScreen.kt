@@ -37,14 +37,27 @@ import com.obddoctor.PidState
 import com.obddoctor.R
 import com.obddoctor.obd.Group
 import com.obddoctor.obd.Pid
+import com.obddoctor.obd.UnitPrefs
 import java.util.Locale
 
-private fun fmt(p: Pid, v: Float): String =
-    String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.') + (if (p.unit.isEmpty()) "" else " " + p.unit)
+private fun fmt(p: Pid, v: Float, prefs: UnitPrefs): String {
+    val shown = displayValue(p, v, prefs) ?: v
+    val unit = displayUnit(p, prefs)
+    return String.format(Locale.US, "%.2f", shown).trimEnd('0').trimEnd('.') +
+        (if (unit.isEmpty()) "" else " " + unit)
+}
 
 /** نص القراءات الحالية للمشاركة. يرجع null إن لم تكن هناك أي قراءة. */
-fun sensorsShareText(header: String, sel: List<Pid>, live: Map<Pid, Float>): String? {
-    val lines = sel.mapNotNull { p -> live[p]?.let { p.label + ": " + fmt(p, it) } }
+fun sensorsShareText(
+    context: Context,
+    header: String,
+    sel: List<Pid>,
+    live: Map<Pid, Float>,
+    prefs: UnitPrefs,
+): String? {
+    val lines = sel.mapNotNull { p ->
+        live[p]?.let { context.getString(p.labelRes) + ": " + fmt(p, it, prefs) }
+    }
     if (lines.isEmpty()) return null
     return header + "\n" + lines.joinToString("\n")
 }
@@ -68,6 +81,8 @@ fun SensorsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     val raw by vm.rawHex.collectAsStateWithLifecycle()
     val sel by vm.sensorSel.collectAsStateWithLifecycle()
     val conn by vm.conn.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val prefs = settings.units
 
     // بدون اتصال: شاشة فارغة كما في التصميم المرجعي، والضغط عليها يفتح قائمة الاتصال
     if (conn !is Conn.Connected) {
@@ -118,9 +133,13 @@ fun SensorsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(p.label, fontSize = 14.sp, color = Ink.text)
+                            Text(stringResource(p.labelRes), fontSize = 14.sp, color = Ink.text)
                             Text(
-                                "PID " + p.id + (raw[p]?.let { " - " + it } ?: ""),
+                                if (p.derived) {
+                                    stringResource(R.string.sensors_computed)
+                                } else {
+                                    "PID " + p.id + (raw[p]?.let { " - " + it } ?: "")
+                                },
                                 fontFamily = Mono,
                                 fontSize = 10.sp,
                                 color = Ink.muted,
@@ -128,7 +147,7 @@ fun SensorsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                if (v == null) "--" else fmt(p, v),
+                                if (v == null) "--" else fmt(p, v, prefs),
                                 fontFamily = Mono,
                                 fontSize = 15.sp,
                                 color = when {
@@ -176,7 +195,7 @@ fun SensorPickerDialog(vm: ObdViewModel, onDismiss: () -> Unit) {
                     val items = Pid.entries.filter { it.group == g }
                     if (items.isEmpty()) return@forEach
                     Text(
-                        g.ar,
+                        stringResource(g.labelRes),
                         fontSize = 14.sp,
                         color = Ink.accent,
                         fontWeight = FontWeight.Medium,
@@ -199,7 +218,7 @@ fun SensorPickerDialog(vm: ObdViewModel, onDismiss: () -> Unit) {
                                 ),
                             )
                             Column(Modifier.weight(1f)) {
-                                Text(p.label, fontSize = 15.sp, color = Ink.text)
+                                Text(stringResource(p.labelRes), fontSize = 15.sp, color = Ink.text)
                                 if (avail[p] == PidState.UNSUPPORTED) {
                                     Text(
                                         stringResource(R.string.sensors_unsupported),

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- جلسات التسجيل (CSV) -->
+    <files-path name="sessions" path="sessions/" />
+    <!-- تقارير الفحص (PDF) -->
+    <files-path name="reports" path="reports/" />
+</paths>

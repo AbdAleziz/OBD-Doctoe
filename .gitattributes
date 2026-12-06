@@ -1,0 +1,9 @@
+# يضمن أن gradlew والسكربتات تبقى بنهايات أسطر LF (وإلا يفشل التشغيل على لينكس بخطأ bad interpreter)
+* text=auto eol=lf
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.jks binary
+*.keystore binary

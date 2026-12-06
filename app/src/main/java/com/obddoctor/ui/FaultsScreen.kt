@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -210,7 +211,12 @@ private fun FaultsMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onOpen: (Int
         NavCard(onClick = { onOpen(SUB_DB) }) {
             Text(stringResource(R.string.db_card_title), fontSize = 22.sp, fontWeight = FontWeight.Medium, color = Ink.text)
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.db_count, DtcDb.size), fontSize = 19.sp, color = Ink.textDim)
+            // الحجم يتغير عند انتهاء التحميل في الخلفية: قراءة loaded هنا تعيد الرسم حينها
+            val dbLoaded by DtcDb.loaded.collectAsState()
+            val dbSize = remember(dbLoaded) { DtcDb.size }
+            val dbAr = remember(dbLoaded) { DtcDb.arabicCount }
+            Text(stringResource(R.string.db_count, dbSize), fontSize = 19.sp, color = Ink.textDim)
+            Text(stringResource(R.string.db_arabic_count, dbAr), fontSize = 19.sp, color = Ink.textDim)
         }
         Spacer(Modifier.height(28.dp))
     }
@@ -221,6 +227,7 @@ private fun FaultsMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onOpen: (Int
             containerColor = Ink.surfaceHigh,
             title = { Text(stringResource(R.string.faults_clear_title), color = Ink.text, fontSize = 22.sp) },
             text = { Text(stringResource(R.string.faults_clear_body), color = Ink.muted, fontSize = 17.sp) },
+            // ملاحظة: التطبيق يحفظ الأكواد في السجل تلقائياً قبل المسح
             confirmButton = {
                 TextButton(onClick = { confirm = false; vm.clearFaults() }) {
                     Text(stringResource(R.string.faults_clear_confirm), color = Ink.bad, fontSize = 18.sp)
@@ -283,7 +290,10 @@ private fun CodesListPage(vm: ObdViewModel, onBack: () -> Unit) {
     val f by vm.faults.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         SubHeader(stringResource(R.string.dtc_card_title), onBack)
-        if (f.items.isEmpty() && (f.permanent?.isEmpty() != false)) {
+        if (f.error) {
+            // فشل القراءة ليس تأكيداً بخلو السيارة من الأعطال
+            Card { Text(stringResource(R.string.read_failed), fontSize = 17.sp, color = Ink.warn) }
+        } else if (f.done && f.items.isEmpty() && (f.permanent?.isEmpty() != false)) {
             Card { Text(stringResource(R.string.faults_none), fontSize = 19.sp, color = Ink.text) }
         }
         f.items.forEach { FaultRow(it) }
@@ -302,6 +312,8 @@ private fun CodesListPage(vm: ObdViewModel, onBack: () -> Unit) {
 private fun FreezePage(vm: ObdViewModel, onOpenConnect: () -> Unit, onBack: () -> Unit) {
     val d by vm.diag.collectAsStateWithLifecycle()
     val conn by vm.conn.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val prefs = settings.units
     LaunchedEffect(conn) {
         if (conn is Conn.Connected && !d.done && !d.loading) vm.runDiagnostics()
     }
@@ -319,8 +331,19 @@ private fun FreezePage(vm: ObdViewModel, onOpenConnect: () -> Unit, onBack: () -
                 } else {
                     d.freeze.forEach { (p, v) ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.label, fontSize = 18.sp, color = Ink.textDim, modifier = Modifier.weight(1f))
-                            Text(String.format(Locale.US, "%.1f %s", v, p.unit), fontSize = 19.sp, fontFamily = Mono, color = Ink.text)
+                            Text(
+                                stringResource(p.labelRes),
+                                fontSize = 18.sp,
+                                color = Ink.textDim,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                String.format(
+                                    Locale.US, "%.1f %s",
+                                    displayValue(p, v, prefs) ?: v, displayUnit(p, prefs),
+                                ),
+                                fontSize = 19.sp, fontFamily = Mono, color = Ink.text,
+                            )
                         }
                     }
                 }
@@ -335,7 +358,19 @@ private fun FreezePage(vm: ObdViewModel, onOpenConnect: () -> Unit, onBack: () -
 private fun DbPage(onBack: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     var system by rememberSaveable { mutableStateOf("") } // "" = الكل، أو P / B / C / U
-    val list = remember(q, system) { DtcDb.search(q, system.firstOrNull()) }
+    var maker by rememberSaveable { mutableStateOf("") } // "" = كل الشركات
+    val dbLoaded by DtcDb.loaded.collectAsState()
+    val list = remember(q, system, maker, dbLoaded) {
+        DtcDb.search(q, system.firstOrNull(), maker.ifBlank { null })
+    }
+    // أكثر الشركات انتشاراً في الأكواد الخاصة، والشائعة في السوق العربي أولاً
+    val makers = remember(dbLoaded) {
+        val counts = DtcDb.makerCounts().toMap()
+        val preferred = listOf("Toyota", "Nissan", "Kia", "Honda", "Lexus", "Mazda", "Suzuki", "Mitsubishi")
+        val head = preferred.filter { counts.containsKey(it) }
+        val tail = counts.keys.filter { it !in head }.sortedByDescending { counts[it] }
+        (head + tail).take(20)
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         SubHeader(stringResource(R.string.db_card_title), onBack)
         OutlinedTextField(
@@ -367,6 +402,24 @@ private fun DbPage(onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = maker.isEmpty(),
+                onClick = { maker = "" },
+                label = { Text(stringResource(R.string.db_maker_all), fontSize = 15.sp) },
+            )
+            makers.forEach { m ->
+                FilterChip(
+                    selected = maker == m,
+                    onClick = { maker = if (maker == m) "" else m },
+                    label = { Text(m, fontSize = 15.sp) },
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         Text(stringResource(R.string.db_results, list.size), fontSize = 15.sp, color = Ink.muted)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(list, key = { it.first }) { (code, _) -> FaultRow(Fault(code, false)) }
@@ -377,7 +430,8 @@ private fun DbPage(onBack: () -> Unit) {
 
 @Composable
 private fun FaultRow(fault: Fault) {
-    val info = DtcDb.find(fault.code)
+    val dbLoaded by DtcDb.loaded.collectAsState()
+    val info = remember(fault.code, dbLoaded) { DtcDb.find(fault.code) }
     val color: Color = when (info?.severity) {
         Severity.HIGH -> Ink.bad
         Severity.MEDIUM -> Ink.warn
@@ -421,10 +475,11 @@ private fun FaultRow(fault: Fault) {
                 if (!info.translated) {
                     Text(stringResource(R.string.db_english_note), fontSize = 13.sp, color = Ink.muted)
                 }
-                // الأكواد الخاصة قد يختلف معناها بين الشركات: نعرض باقي المعاني أيضاً.
-                DtcDb.findAll(fault.code).drop(1).take(4).forEach { v ->
+                // الأكواد الخاصة قد يختلف معناها بين الشركات: نعرض معاني الشركات الأخرى فقط
+                // (الوصف القياسي الإنجليزي لنفس الكود لا يضيف شيئاً هنا).
+                DtcDb.findAll(fault.code).drop(1).filter { it.makers.isNotEmpty() }.take(3).forEach { v ->
                     Text(
-                        (if (v.makers.isNotEmpty()) v.makers + ": " else "") + v.title,
+                        v.makers + ": " + v.title,
                         fontSize = 15.sp, color = Ink.textDim, modifier = Modifier.padding(top = 2.dp),
                     )
                 }

@@ -1,0 +1,27 @@
+name: حارس حقوق الطبع
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attribution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # يمنع دمج أي تعديل يحذف اسم المطوّر أو إشعار حقوق الطبع.
+      # القواعد الكاملة: RULES.md
+      - name: التحقق من بقاء حقوق الطبع واسم المطوّر
+        run: bash scripts/check-attribution.sh

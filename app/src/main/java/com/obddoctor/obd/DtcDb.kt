@@ -1,7 +1,11 @@
 package com.obddoctor.obd
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.BufferedReader
+import java.io.InputStream
 import java.io.InputStreamReader
 
 enum class Severity(val ar: String) { LOW("منخفضة"), MEDIUM("متوسطة"), HIGH("عالية") }
@@ -20,7 +24,7 @@ data class DtcInfo(
 
 /**
  * قاعدة الأكواد، على ثلاث طبقات مرتبة حسب الأولوية:
- *  1) أكواد شائعة مكتوبة بالعربية مع نصيحة (curated).
+ *  1) أكواد شائعة مكتوبة بالعربية مع نصيحة (curated في الكود، ثم assets/dtc/ar.tsv).
  *  2) أكواد SAE J2012 القياسية: assets/dtc/generic.tsv  (code \t description)
  *  3) أكواد خاصة بالشركات:     assets/dtc/specific.tsv (code \t makers \t description)
  *
@@ -122,31 +126,69 @@ object DtcDb {
             "افحص مضخة الوقود ومرشحها."))
     }
 
-    private var imported: Map<String, List<DtcInfo>> = emptyMap()
-    private var sorted: List<String> = curated.keys.sorted()
+    /**
+     * كل ما يُحمَّل من الملفات في كائن واحد غير قابل للتعديل يُنشر بإسناد واحد: القارئ (الخيط الرئيسي)
+     * يرى إما الحالة الأولية (الأكواد العربية اليدوية فقط) أو القاعدة الكاملة، ولا يرى حالة نصف محمّلة.
+     */
+    private class Snapshot(
+        val arExtra: Map<String, DtcInfo>,
+        val imported: Map<String, List<DtcInfo>>,
+        val sorted: List<String>,
+    )
 
-    @Volatile private var loaded = false
+    @Volatile private var snap = Snapshot(emptyMap(), emptyMap(), curated.keys.sorted())
 
-    /** يحمّل الملفات من assets مرة واحدة. عند الفشل تبقى الأكواد العربية المكتوبة يدوياً تعمل. */
+    private val _loaded = MutableStateFlow(false)
+
+    /** true بعد انتهاء التحميل من الملفات (ولو جزئياً)؛ تراقبه الشاشات لتُحدّث العدّاد والبحث. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    /**
+     * يحمّل الملفات من assets مرة واحدة. يُستدعى من خيط خلفي (القراءة نحو 800KB)؛ آمن للاستدعاء من أي خيط.
+     * عند الفشل تبقى الأكواد العربية المكتوبة يدوياً تعمل.
+     */
+    fun init(context: Context) = load { path -> context.assets.open(path) }
+
+    /** نفس [init] لكن مصدر الملفات مفتوح (للاختبارات على JVM بدون أندرويد). */
     @Synchronized
-    fun init(context: Context) {
-        if (loaded) return
+    fun load(open: (String) -> InputStream) {
+        if (_loaded.value) return
+        var importedMap: Map<String, List<DtcInfo>> = emptyMap()
+        var arMap: Map<String, DtcInfo> = emptyMap()
         runCatching {
             val map = HashMap<String, MutableList<DtcInfo>>(16384)
-            readTsv(context, "dtc/generic.tsv") { cols ->
+            readTsv(open, "dtc/generic.tsv") { cols ->
                 if (cols.size >= 2) add(map, cols[0], "", cols[1])
             }
-            readTsv(context, "dtc/specific.tsv") { cols ->
+            readTsv(open, "dtc/specific.tsv") { cols ->
                 if (cols.size >= 3) add(map, cols[0], cols[1], cols[2])
             }
-            imported = map
-            sorted = (map.keys + curated.keys).toSortedSet().toList()
+            importedMap = map
         }
-        loaded = true
+        runCatching {
+            val ar = HashMap<String, DtcInfo>(512)
+            readTsv(open, "dtc/ar.tsv") { c ->
+                if (c.size >= 4) {
+                    val sev = when (c[1]) { "H" -> Severity.HIGH; "L" -> Severity.LOW; else -> Severity.MEDIUM }
+                    ar[c[0]] = DtcInfo(c[2], sev, c[3])
+                }
+            }
+            arMap = ar
+        }
+        val all = (importedMap.keys + curated.keys + arMap.keys).toSortedSet().toList()
+        snap = Snapshot(arMap, importedMap, all)
+        _loaded.value = true
     }
 
-    private fun readTsv(context: Context, path: String, onRow: (List<String>) -> Unit) {
-        context.assets.open(path).use { s ->
+    /** للاختبارات فقط: يعيد الكائن إلى حالته قبل التحميل (الأكواد العربية اليدوية فقط). */
+    @Synchronized
+    internal fun resetForTesting() {
+        snap = Snapshot(emptyMap(), emptyMap(), curated.keys.sorted())
+        _loaded.value = false
+    }
+
+    private fun readTsv(open: (String) -> InputStream, path: String, onRow: (List<String>) -> Unit) {
+        open(path).use { s ->
             BufferedReader(InputStreamReader(s, Charsets.UTF_8)).forEachLine { line ->
                 if (line.isNotBlank()) onRow(line.split('\t'))
             }
@@ -186,31 +228,115 @@ object DtcDb {
         else -> "راجع دليل الصيانة لسيارتك."
     }
 
-    /** الوصف الأساسي للكود: العربي اليدوي إن وُجد، وإلا أول وصف مستورد. */
-    fun find(code: String): DtcInfo? = curated[code] ?: imported[code]?.firstOrNull()
+    /**
+     * الوصف الأساسي للكود.
+     *
+     * بالعربية: الوصف العربي اليدوي إن وُجد، وإلا أول وصف مستورد.
+     * بالإنجليزية: الوصف المستورد (وهو بالإنجليزية) إن وُجد، وإلا العربي اليدوي.
+     */
+    fun find(code: String): DtcInfo? {
+        val s = snap
+        val imported = s.imported[code]?.firstOrNull()
+        if (englishMode) {
+            if (imported != null) {
+                return DtcInfo(
+                    imported.title, imported.severity, adviceForEn(code),
+                    translated = false, makers = imported.makers,
+                )
+            }
+            return curated[code] ?: s.arExtra[code]
+        }
+        return curated[code] ?: s.arExtra[code] ?: imported
+    }
 
-    /** كل الأوصاف المتاحة للكود (الأكواد الخاصة قد يختلف معناها بين الشركات). */
-    fun findAll(code: String): List<DtcInfo> =
-        curated[code]?.let { listOf(it) } ?: imported[code].orEmpty()
+    /**
+     * هل تُعرض الأكواد بالإنجليزية؟ يفعّلها التطبيق عند اختيار المستخدم اللغة الإنجليزية.
+     * الافتراضي عربي، فتظل قاعدة البيانات والسلوك متوقّعين في الاختبارات.
+     */
+    @Volatile var englishMode: Boolean = false
+
+    /** إرشاد عام بالإنجليزية لكل نظام أكواد. */
+    private fun adviceForEn(code: String): String = when (code.firstOrNull()) {
+        'P' -> "Check the wiring, the connectors and the component named first. If the code " +
+            "returns after clearing, check your vehicle service manual."
+        'B' -> "Body system fault (airbags, seats, lighting). Check the wiring and connectors, " +
+            "and see a technician if the code concerns the airbags."
+        'C' -> "Chassis system fault (brakes, ABS, steering). Check sensors and wiring; " +
+            "never ignore this code because it affects safety."
+        'U' -> "Communication fault between control units. Check the battery, ground, fuses " +
+            "and the CAN wiring."
+        else -> "Consult your vehicle service manual."
+    }
+
+    /**
+     * كل الأوصاف المتاحة للكود: الوصف العربي أولاً ثم الأكواد الخاصة بالشركات
+     * (قد يختلف معناها بين الشركة والأخرى، فتُعرض كلها).
+     */
+    fun findAll(code: String): List<DtcInfo> {
+        val s = snap
+        val base = curated[code] ?: s.arExtra[code]
+        val imported = s.imported[code].orEmpty()
+        return if (base != null) listOf(base) + imported else imported
+    }
 
     /** عدد الأكواد الفريدة. */
-    val size: Int get() = sorted.size
+    val size: Int get() = snap.sorted.size
 
     /** عدد الأكواد حسب النظام: P محرك/ناقل، B هيكل، C شاسيه، U شبكة. */
-    fun countBySystem(system: Char): Int = sorted.count { it[0] == system }
+    fun countBySystem(system: Char): Int = snap.sorted.count { it[0] == system }
 
-    /** كل الأكواد مرتبة، مع بحث اختياري بالكود أو الوصف أو الشركة، وفلتر اختياري بالنظام. */
-    fun search(q: String, system: Char? = null): List<Pair<String, DtcInfo>> {
-        val t = q.trim().uppercase()
+    /**
+     * كل الأكواد مرتبة، مع بحث اختياري بالكود أو الوصف (عربي أو إنجليزي) أو الشركة،
+     * وفلتر اختياري بالنظام (P/B/C/U) وبالشركة المصنّعة.
+     *
+     * البحث العربي يمرّ على [normalizeAr] فلا يتأثر شكل الحروف ولا التشكيل.
+     */
+    fun search(q: String, system: Char? = null, maker: String? = null): List<Pair<String, DtcInfo>> {
+        val t = normalizeAr(q.trim()).uppercase()
+        val m = maker?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
         val out = ArrayList<Pair<String, DtcInfo>>()
-        for (code in sorted) {
+        for (code in snap.sorted) {
             if (system != null && code[0] != system) continue
             val infos = findAll(code)
             val primary = infos.firstOrNull() ?: continue
+            // فلتر الشركة: الكود يجب أن يكون من أكواد تلك الشركة تحديداً
+            val makerInfos = if (m == null) null else infos.filter { it.makers.uppercase().contains(m) }
+            if (m != null && makerInfos.isNullOrEmpty()) continue
             val hit = t.isEmpty() || code.contains(t) ||
-                infos.any { it.title.uppercase().contains(t) || it.makers.uppercase().contains(t) }
-            if (hit) out.add(code to primary)
+                infos.any { normalizeAr(it.title).uppercase().contains(t) || it.makers.uppercase().contains(t) }
+            if (!hit) continue
+            out.add(code to (makerInfos?.firstOrNull() ?: primary))
         }
         return out
     }
+
+    /** أسماء الشركات المتوفرة في الأكواد الخاصة، مع عدد أكوادها (الأكثر أولاً). */
+    fun makerCounts(): List<Pair<String, Int>> {
+        val map = HashMap<String, Int>()
+        for (list in snap.imported.values) {
+            for (info in list) {
+                for (raw in info.makers.split(',')) {
+                    val k = raw.trim()
+                    if (k.isEmpty()) continue
+                    map[k] = (map[k] ?: 0) + 1
+                }
+            }
+        }
+        val sorted = map.entries.sortedWith(
+            Comparator { a, b ->
+                val byCount = b.value.compareTo(a.value)
+                if (byCount != 0) byCount else a.key.compareTo(b.key)
+            },
+        )
+        return sorted.map { it.key to it.value }
+    }
+
+    /** عدد الأكواد التي لها شرح عربي كامل (يدوي أو من ملف ar.tsv). */
+    val arabicCount: Int
+        get() {
+            val s = snap
+            val extra = s.arExtra.keys
+            val common = curated.keys.filter { it !in extra }
+            return (extra + common).size
+        }
 }

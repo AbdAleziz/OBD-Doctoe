@@ -4,16 +4,18 @@
 
     <!-- التبويبات -->
     <string name="tab_status">الحالة</string>
-    <string name="tab_codes">رموز الأعطال</string>
+    <string name="tab_codes">الأكواد</string>
     <string name="tab_diag">الفحص</string>
     <string name="tab_sensors">الحساسات</string>
     <string name="tab_extra">إضافات</string>
+    <string name="tab_log">السجل</string>
 
     <string name="title_status">الحالة</string>
     <string name="title_codes">رموز الأعطال</string>
     <string name="title_diag">الفحص</string>
     <string name="title_sensors">الحساسات</string>
     <string name="title_extra">إضافات</string>
+    <string name="title_log">السجل</string>
 
     <!-- عام -->
     <string name="cancel">إلغاء</string>
@@ -30,6 +32,7 @@
     <string name="conn_connect">اتصال</string>
     <string name="conn_disconnect">قطع الاتصال</string>
     <string name="conn_connecting">جارٍ الاتصال…</string>
+    <string name="conn_cancel_connect">إلغاء الاتصال</string>
     <string name="conn_idle">غير متصل</string>
     <string name="conn_connected">متصل بـ %1$s</string>
     <string name="conn_failed">فشل الاتصال</string>
@@ -71,7 +74,7 @@
     <string name="faults_rescan">إعادة الفحص</string>
     <string name="faults_clear">مسح الأعطال</string>
     <string name="faults_clear_title">مسح الأكواد؟</string>
-    <string name="faults_clear_body">راح تنطفئ لمبة المحرك وتُصفَّر جاهزية الفحوصات. إذا العطل موجود فعلاً راح يرجع. سجّل الأكواد قبل المسح.</string>
+    <string name="faults_clear_body">راح تنطفئ لمبة المحرك وتُصفَّر جاهزية الفحوصات. يحفظ التطبيق الأكواد في السجل تلقائياً قبل المسح، لكن إذا العطل موجود فعلاً راح يرجع.</string>
     <string name="faults_clear_confirm">مسح</string>
     <string name="faults_pending">قيد الانتظار</string>
     <string name="faults_clear_failed">الوحدة لم تقبل أمر المسح. جرّب والمفتاح على ON والمحرك مطفأ، ثم أعد الفحص.</string>
@@ -129,8 +132,9 @@
     <string name="extra_about_body">OBD Doctor — تطبيق تشخيص سيارات عربي يعمل مع أجهزة ELM327 (بلوتوث أو واي فاي). يقرأ بيانات المحرك والأكواد المخزنة وجاهزية الفحوصات، ويعرض كل قيمة مع تحقق من صلاحيتها قبل اعتمادها.</string>
     <string name="extra_developer">المطوّر</string>
     <string name="extra_developer_name">عبدالعزيز</string>
-    <string name="extra_contact_user">@AbdAleziz_1</string>
+    <string name="extra_contact_user">\@AbdAleziz_1</string>
     <string name="extra_copyright">حقوق الطبع © 2026 عبدالعزيز — مرخّص برخصة MIT</string>
+    <string name="extra_license_terms">يُسمح بالاستخدام والتعديل والنشر، بشرط الإبقاء على اسم المطوّر وإشعار حقوق الطبع وملف LICENSE في كل نسخة أو جزء مهم منها.</string>
     <string name="extra_tips">نصائح</string>
     <string name="extra_tips_body">• شغّل المفتاح قبل القراءة.
 • لو ظهر «غير متوفر» فالسيارة لا تدعم هذا الحساس.
@@ -160,7 +164,9 @@
     <string name="freeze_values">%1$d قراءة مسجلة</string>
     <string name="db_card_title">قاعدة بيانات الأكواد</string>
     <string name="db_count">%1$d كود</string>
-    <string name="db_search">ابحث بالكود أو الوصف أو الشركة</string>
+    <string name="db_search">ابحث بالعربية أو بالكود أو باسم الشركة</string>
+    <string name="db_maker_all">كل الشركات</string>
+    <string name="db_arabic_count">%1$d كود بشرح عربي كامل</string>
     <string name="db_sys_all">الكل</string>
     <string name="db_sys_p">P محرك وناقل حركة</string>
     <string name="db_sys_b">B هيكل</string>
@@ -190,4 +196,269 @@
     <string name="sensors_share_empty">لا توجد قراءات لمشاركتها بعد</string>
     <string name="sensors_add_cd">إضافة حساس</string>
     <string name="sensors_share_header">قراءات OBD Doctor</string>
+    <string name="car_unknown">سيارة غير معرّفة</string>
+    <string name="car_model_offline">الموديل غير متاح: يحتاج إنترنت أو السيارة ما تعطي رقم الهيكل بشكل كامل.</string>
+    <string name="car_protocol">البروتوكول: %1$s</string>
+    <string name="car_supported">الحساسات المدعومة في السيارة: %1$d.</string>
+    <string name="car_hidden">تم إخفاء %1$d غير مدعومة من الشاشة.</string>
+
+    <!-- السجل: تسجيل الجلسات وسجل الأعطال -->
+    <string name="log_data">تسجيل الجلسات</string>
+    <string name="log_data_sub">احفظ قراءات الطريق في CSV وشاركها</string>
+    <string name="log_faults">سجل الأعطال</string>
+    <string name="log_faults_sub">%1$d لقطة محفوظة مع التاريخ والسيارة</string>
+    <string name="log_recorder">المسجّل الحي</string>
+    <string name="log_recording">جارٍ التسجيل</string>
+    <string name="log_idle">غير مسجّل</string>
+    <string name="log_start">ابدأ التسجيل</string>
+    <string name="log_stop">إيقاف وحفظ</string>
+    <string name="log_samples_n">%1$d عيّنة</string>
+    <string name="log_need_connection">التسجيل يحتاج اتصالاً بجهاز ELM327 (وضع المحاكاة يعمل أيضاً).</string>
+    <string name="log_pick_pids">الحساسات التي تُسجَّل</string>
+    <string name="log_picked_n">%1$d حساساً مُختاراً</string>
+    <string name="log_sessions">الجلسات المحفوظة</string>
+    <string name="log_no_sessions">لا توجد جلسات محفوظة بعد. ابدأ التسجيل من الأعلى.</string>
+    <string name="log_session_sub">%1$s • %2$d عيّنة</string>
+    <string name="log_share_csv">مشاركة CSV</string>
+    <string name="log_share_missing">ملف الجلسة غير موجود</string>
+    <string name="log_share_failed">تعذّرت المشاركة</string>
+    <string name="log_delete">حذف</string>
+    <string name="log_delete_confirm">هل تريد حذف تسجيل %1$s نهائياً؟ لا يمكن التراجع.</string>
+    <string name="log_session_title">تفاصيل الجلسة</string>
+    <string name="log_started_at">بدأت في</string>
+    <string name="log_duration">المدة</string>
+    <string name="dur_h_m">%1$s س %2$s د</string>
+    <string name="dur_m_s">%1$s د %2$s ث</string>
+    <string name="dur_s">%1$s ث</string>
+    <string name="list_sep">،</string>
+    <string name="log_car">السيارة</string>
+    <string name="log_charts">الرسوم البيانية</string>
+    <string name="log_chart_empty">لا توجد بيانات كافية للرسم</string>
+    <string name="log_stat_min">الأدنى %1$.1f</string>
+    <string name="log_stat_avg">المعدل %1$.1f</string>
+    <string name="log_stat_max">الأعلى %1$.1f</string>
+    <string name="log_live_chart">المخطط الحي</string>
+    <string name="log_compare">مقارنة</string>
+    <string name="log_snapshots_n">%1$d لقطة</string>
+    <string name="log_pick_before">اختر لقطة «قبل»</string>
+    <string name="log_pick_after">اختر لقطة «بعد»</string>
+    <string name="log_compare_done">اختيرت لقطتان. النتيجة:</string>
+    <string name="log_compare_result">نتيجة المقارنة</string>
+    <string name="log_reset_pick">إعادة الاختيار</string>
+    <string name="log_faults_empty">لا توجد لقطات في السجل. تُحفظ تلقائياً عند كل مسح للأكواد.</string>
+    <string name="log_kind_scan">فحص</string>
+    <string name="log_kind_before">قبل المسح</string>
+    <string name="log_kind_after">بعد المسح</string>
+    <string name="log_codes_n">%1$d كود</string>
+    <string name="log_more_codes">و%1$d كود آخر</string>
+    <string name="log_before">قبل</string>
+    <string name="log_after">بعد</string>
+    <string name="log_kept">بقي</string>
+    <string name="log_added">ظهر</string>
+    <string name="log_removed">اختفى</string>
+    <string name="log_diff_title">من %1$s إلى %2$s</string>
+    <string name="log_diff_same">لا فرق بين اللقطتين.</string>
+
+    <!-- ملفات السيارات -->
+    <string name="vehicles_title">السيارات</string>
+    <string name="vehicles_count">%1$d سيارة مسجّلة</string>
+    <string name="vehicles_hint">لكل سيارة ملف من رقم الهيكل فيه سجلها وإعداداتها.</string>
+    <string name="vehicles_open">إدارة</string>
+    <string name="vehicles_empty">لا توجد سيارات مسجّلة. تُحفظ السيارة تلقائياً عند قراءة رقم الهيكل.</string>
+    <string name="vehicles_rename">تغيير الاسم</string>
+    <string name="vehicles_apply">استخدام إعداداتها</string>
+    <string name="vehicles_delete">حذف</string>
+    <string name="vehicles_delete_title">حذف ملف السيارة؟</string>
+    <string name="vehicles_delete_body">سيُحذف ملف «%1$s» مع إعداداته. سجلات الجلسات ولقطات الأعطال تبقى محفوظة.</string>
+    <string name="vehicles_delete_confirm">حذف</string>
+    <string name="vehicles_save">حفظ</string>
+    <string name="vehicles_sessions_n">الجلسات: %1$d</string>
+    <string name="vehicles_snapshots_n">لقطات الأعطال: %1$d</string>
+    <string name="vehicles_first">أول ظهور</string>
+    <string name="vehicles_last">آخر ظهور</string>
+
+    <!-- تقرير PDF -->
+    <string name="report_pdf">تقرير PDF (للورشة أو بيع السيارة)</string>
+    <string name="report_share">مشاركة التقرير</string>
+    <string name="report_failed">تعذّر إنشاء التقرير</string>
+
+    <!-- ===== مجموعات الحساسات ===== -->
+    <string name="group_engine">المحرك</string>
+    <string name="group_fuel">الوقود</string>
+    <string name="group_electric">الكهرباء</string>
+    <string name="group_emission">الانبعاثات</string>
+    <string name="group_other">أخرى</string>
+
+    <!-- ===== أسماء الحساسات ===== -->
+    <string name="pid_rpm">دورات المحرك</string>
+    <string name="pid_speed">سرعة السيارة</string>
+    <string name="pid_coolant">حرارة المحرك</string>
+    <string name="pid_load">حمل المحرك</string>
+    <string name="pid_throttle">وضع الخانق</string>
+    <string name="pid_cmd_throttle">الخانق المطلوب</string>
+    <string name="pid_intake_temp">حرارة الهواء الداخل</string>
+    <string name="pid_maf">تدفق الهواء</string>
+    <string name="pid_map">ضغط مانيفولد الهواء</string>
+    <string name="pid_timing">توقيت الشرارة</string>
+    <string name="pid_runtime">زمن تشغيل المحرك</string>
+    <string name="pid_volts">جهد وحدة التحكم</string>
+    <string name="pid_ambient">درجة حرارة الجو</string>
+    <string name="pid_fuel_level">مستوى الوقود</string>
+    <string name="pid_short_trim">تعديل الوقود قصير المدى</string>
+    <string name="pid_long_trim">تعديل الوقود طويل المدى</string>
+    <string name="pid_fuel_pressure">ضغط الوقود</string>
+    <string name="pid_oil_temp">حرارة زيت المحرك</string>
+    <string name="pid_economy">معدل استهلاك الوقود</string>
+    <string name="pid_dist_mil">مسافة مع لمبة المحرك</string>
+    <string name="pid_dist_clear">مسافة منذ تصفير الأكواد</string>
+    <string name="pid_warmups">عدد مرات التسخين منذ تصفير الأكواد</string>
+    <string name="pid_mil_time">زمن تشغيل لمبة المحرك</string>
+    <string name="pid_runtime_clear">زمن التشغيل منذ تصفير الأكواد</string>
+    <string name="pid_fuel_type">نوع الوقود</string>
+    <string name="pid_rail_pressure">ضغط قضيب الوقود</string>
+    <string name="pid_rail_pressure_vac">ضغط قضيب الوقود (نسبة للتفريغ)</string>
+    <string name="pid_fuel_temp">حرارة الوقود</string>
+    <string name="pid_ethanol">نسبة الإيثانول في الوقود</string>
+    <string name="pid_fuel_per_100km">استهلاك الوقود لكل 100 كم</string>
+    <string name="pid_fuel_used">الوقود المستهلك</string>
+
+    <!-- ===== وحدات التحكم ===== -->
+    <string name="ecu_engine">المحرك</string>
+    <string name="ecu_engine_hint">وحدة التحكم بالمحرك (معياري)</string>
+    <string name="ecu_transmission">ناقل الحركة</string>
+    <string name="ecu_transmission_hint">وحدة التحكم بناقل الحركة (معياري)</string>
+    <string name="ecu_abs">نظام ABS / ESP</string>
+    <string name="ecu_cluster">لوحة العدادات</string>
+    <string name="ecu_airbag">نظام الوسائد</string>
+    <string name="ecu_body">وحدة الجسم</string>
+    <string name="ecu_all">كل الوحدات</string>
+    <string name="ecu_all_hint">بث عام لكل الوحدات</string>
+    <string name="ecu_nonstandard_hint">غير موحّد: قد لا يستجيب لـ OBD-II</string>
+
+    <!-- ===== مراقبات الجاهزية ===== -->
+    <string name="mon_oxid">كشف الاحتراق العشوائي</string>
+    <string name="mon_fuel_system">نظام الوقود</string>
+    <string name="mon_combined">المكوّنات الشاملة</string>
+    <string name="mon_nmhc">محفّز NMHC</string>
+    <string name="mon_nox_scr">معالجة NOx / SCR</string>
+    <string name="mon_turbo">ضغط التيربو</string>
+    <string name="mon_exhaust">حساس العادم</string>
+    <string name="mon_dpf">فلتر الجسيمات</string>
+    <string name="mon_egr_vnt">EGR / VNT</string>
+    <string name="mon_catalyst">الكتلايزر</string>
+    <string name="mon_catalyst_heated">الكتلايزر المسخّن</string>
+    <string name="mon_evap">نظام تبخير الوقود</string>
+    <string name="mon_secondary_air">الهواء الثانوي</string>
+    <string name="mon_ac">مكيف الهواء</string>
+    <string name="mon_o2">حساس الأوكسجين</string>
+    <string name="mon_o2_heated">تسخين حساس الأوكسجين</string>
+
+    <!-- ===== عدّادات الأداء (الوضع 09) ===== -->
+    <string name="cnt_obdcond">مرات اكتمال ظروف الفحص</string>
+    <string name="cnt_igncntr">عدد مرات تشغيل المحرك</string>
+    <string name="cnt_cat1_comp">الكتلايزر 1: اكتمل</string>
+    <string name="cnt_cat1_cond">الكتلايزر 1: ظروف الفحص</string>
+    <string name="cnt_cat2_comp">الكتلايزر 2: اكتمل</string>
+    <string name="cnt_cat2_cond">الكتلايزر 2: ظروف الفحص</string>
+    <string name="cnt_o2s1_comp">حساس الأوكسجين 1: اكتمل</string>
+    <string name="cnt_o2s1_cond">حساس الأوكسجين 1: ظروف الفحص</string>
+    <string name="cnt_o2s2_comp">حساس الأوكسجين 2: اكتمل</string>
+    <string name="cnt_o2s2_cond">حساس الأوكسجين 2: ظروف الفحص</string>
+    <string name="cnt_egr_comp">EGR/VVT: اكتمل</string>
+    <string name="cnt_egr_cond">EGR/VVT: ظروف الفحص</string>
+    <string name="cnt_air_comp">الهواء الثانوي: اكتمل</string>
+    <string name="cnt_air_cond">الهواء الثانوي: ظروف الفحص</string>
+    <string name="cnt_evap_comp">تبخير الوقود: اكتمل</string>
+    <string name="cnt_evap_cond">تبخير الوقود: ظروف الفحص</string>
+    <string name="cnt_so2s1_comp">تسخين الأوكسجين 1: اكتمل</string>
+    <string name="cnt_so2s1_cond">تسخين الأوكسجين 1: ظروف الفحص</string>
+    <string name="cnt_so2s2_comp">تسخين الأوكسجين 2: اكتمل</string>
+    <string name="cnt_so2s2_cond">تسخين الأوكسجين 2: ظروف الفحص</string>
+
+    <!-- ===== أسماء مراقبات الوضع 06 ===== -->
+    <string name="mid_o2_b1">حساس الأوكسجين (بنك 1) #%1$d</string>
+    <string name="mid_o2_b2">حساس الأوكسجين (بنك 2) #%1$d</string>
+    <string name="mid_cat1">الكتلايزر - بنك 1</string>
+    <string name="mid_cat2">الكتلايزر - بنك 2</string>
+    <string name="mid_egr1">EGR - بنك 1</string>
+    <string name="mid_egr2">EGR - بنك 2</string>
+    <string name="mid_evap_0040">تبخير الوقود (0.040\")</string>
+    <string name="mid_evap_0020">تبخير الوقود (0.020\")</string>
+    <string name="mid_evap_0090">تبخير الوقود (0.090\")</string>
+    <string name="mid_evap_0150">تبخير الوقود (0.150\")</string>
+    <string name="mid_o2_heat">تسخين حساس الأوكسجين #%1$d</string>
+    <string name="mid_random_general">الاحتراق العشوائي - عام</string>
+    <string name="mid_random_cyl">الاحتراق العشوائي - أسطوانة %1$d</string>
+
+    <!-- ===== تقرير PDF ===== -->
+    <string name="rep_title">تقرير فحص السيارة</string>
+    <string name="rep_car_info">معلومات السيارة</string>
+    <string name="rep_unknown_car">سيارة غير معرّفة</string>
+    <string name="rep_vin">رقم الهيكل (VIN): </string>
+    <string name="rep_inspection_state">حالة الفحص</string>
+    <string name="rep_readiness">الجاهزية: </string>
+    <string name="rep_mil">لمبة المحرك: </string>
+    <string name="rep_mil_on">مضاءة</string>
+    <string name="rep_mil_off">مطفية</string>
+    <string name="rep_dtc_count">عدد الأكواد: </string>
+    <string name="rep_dtc_codes">رموز الأعطال (</string>
+    <string name="rep_no_codes">لا توجد أكواد مسجّلة.</string>
+    <string name="rep_readiness_monitors">جاهزية الفحوصات</string>
+    <string name="rep_freeze">إطار التجميد (لحظة تسجيل العطل)</string>
+    <string name="rep_counters">عدادات الأداء</string>
+    <string name="rep_note">هذا التقرير مولّد من تطبيق OBD Doctor عبر جهاز ELM327، ويُلخّص ما قرأته وحدة التحكم. لا يغني عن فحص فني للسيارة، ونصائح الأكواد إرشادية.</string>
+    <string name="rep_status_ready">جاهز</string>
+    <string name="rep_status_not_ready">غير جاهز</string>
+    <string name="rep_status_unsupported">غير مدعوم</string>
+    <string name="rep_make">الشركة</string>
+    <string name="rep_model">الموديل</string>
+    <string name="rep_year">سنة الصنع</string>
+    <string name="rep_engine">المحرك</string>
+    <string name="rep_country">بلد الصنع</string>
+    <string name="rep_fuel">الوقود</string>
+    <string name="rep_protocol">البروتوكول</string>
+    <string name="rep_ecu">وحدة التحكم</string>
+    <string name="rep_permanent">(دائم)</string>
+    <string name="report_na">غير متوفر</string>
+    <string name="na_value">غير متوفر</string>
+
+    <!-- ===== الوحدات والتنبيهات ===== -->
+    <string name="extra_units_metric">متري</string>
+    <string name="extra_units_imperial">إمبراطوري</string>
+    <string name="extra_unit_speed">السرعة</string>
+    <string name="extra_unit_temp">الحرارة</string>
+    <string name="extra_unit_pressure">الضغط</string>
+    <string name="extra_unit_fuel">الاستهلاك</string>
+    <string name="extra_unit_volume">الحجم</string>
+    <string name="extra_thresholds">حدود التنبيه</string>
+    <string name="thr_coolant">حرارة المحرك</string>
+    <string name="thr_oil">حرارة زيت المحرك</string>
+    <string name="thr_intake">حرارة الهواء الداخل</string>
+    <string name="thr_rpm">دورات المحرك</string>
+    <string name="thr_voltage">جهد البطارية</string>
+    <string name="thr_trim">تعديل الوقود</string>
+    <string name="thr_warn">تحذير</string>
+    <string name="thr_bad">خطر</string>
+    <string name="extra_alerts">التنبيهات</string>
+    <string name="extra_alerts_enabled">تنبيهات الحدود</string>
+    <string name="extra_alerts_enabled_desc">نبرات واهتزاز عند تجاوز الحدّ الذي تختاره.</string>
+    <string name="extra_alert_sound">الصوت</string>
+    <string name="extra_alert_vibrate">الاهتزاز</string>
+    <string name="extra_alert_none">لا توجد تنبيهات مسجّلة بعد.</string>
+    <string name="extra_alert_last">%1$s: %2$s</string>
+
+    <!-- ===== اللغة ===== -->
+    <string name="extra_language">اللغة</string>
+    <string name="lang_ar">العربية</string>
+    <string name="lang_en">English</string>
+
+    <!-- ===== بلوتوث LE ===== -->
+    <string name="conn_ble">بلوتوث LE</string>
+    <string name="conn_ble_scan">بحث</string>
+    <string name="conn_ble_stop">إيقاف</string>
+    <string name="conn_ble_scanning">جارٍ البحث عن الأجهزة القريبة…</string>
+    <string name="conn_ble_none">لا توجد أجهزة لاسلكية قريبة. تأكد من أن جهاز ELM327 مشغّل وموصول بالسيارة.</string>
+    <string name="sensors_computed">محسوب داخل التطبيق</string>
+    <string name="thr_voltage_low">جهد البطارية (الحد الأدنى)</string>
+    <string name="thr_voltage_high">جهد البطارية (الحد الأعلى)</string>
 </resources>

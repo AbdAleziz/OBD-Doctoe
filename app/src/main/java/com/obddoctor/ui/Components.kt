@@ -1,5 +1,7 @@
 package com.obddoctor.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,20 +12,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -36,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obddoctor.R
+import com.obddoctor.obd.Level
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -76,47 +85,70 @@ fun TopBar(
     }
 }
 
-/** بلاطة قراءة: القيمة في الأعلى والاسم في الشريط السفلي (كما في التصميم المرجعي). */
+/** لون المستوى: سماوي طبيعي، أصفر تحذير، أحمر خطر. */
+fun levelColor(l: Level): Color = when (l) {
+    Level.OK -> Ink.accent
+    Level.WARN -> Ink.warn
+    Level.BAD -> Ink.bad
+}
+
+/**
+ * بطاقة قراءة: الاسم في الأعلى، القيمة الكبيرة والوحدة، وشريط رفيع يبيّن موقع القيمة ضمن مداها.
+ * لون القيمة والشريط يتغير مع [level] فيلفت النظر لأي قراءة غير طبيعية.
+ */
 @Composable
 fun ParamTile(
     value: Float?,
     label: String,
     unit: String,
     digits: Int,
+    fraction: Float? = null,
+    level: Level = Level.OK,
     modifier: Modifier = Modifier,
 ) {
+    val color = levelColor(level)
+    val target = if (value == null) 0f else (fraction ?: 0f).coerceIn(0f, 1f)
+    val frac by animateFloatAsState(target, tween(300), label = "tile")
     Column(
         modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Ink.surface),
+            .clip(RoundedCornerShape(14.dp))
+            .background(Ink.surface)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        Text(label, fontSize = 13.sp, color = Ink.muted, maxLines = 1)
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
             Text(
                 if (value == null) "--" else String.format(Locale.US, "%.${digits}f", value),
                 fontFamily = Mono,
-                fontSize = 27.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (value == null) Ink.textDim else Ink.text,
+                color = if (value == null) Ink.textDim else if (level == Level.OK) Ink.text else color,
             )
+            Spacer(Modifier.width(5.dp))
             Text(
-                if (value == null) "غير متوفر" else unit,
+                if (value == null) stringResource(R.string.na_value) else unit,
                 fontSize = 12.sp,
                 color = Ink.muted,
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
+        Spacer(Modifier.height(10.dp))
         Box(
             Modifier
                 .fillMaxWidth()
-                .background(Ink.surfaceHigh)
-                .padding(vertical = 7.dp),
-            contentAlignment = Alignment.Center,
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Ink.surfaceHigh),
         ) {
-            Text(label, fontSize = 13.sp, color = Ink.text, maxLines = 1)
+            if (fraction != null && value != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(frac)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(color),
+                )
+            }
         }
     }
 }
@@ -162,7 +194,10 @@ fun RpmBar(value: Float?, max: Float = 8000f, segments: Int = 26, modifier: Modi
     }
 }
 
-/** عداد قوسي بألوان التصميم. */
+/**
+ * عداد قوسي داخل بطاقة. القوس يتحرك بسلاسة ويتلوّن حسب [level] مع توهج خفيف،
+ * والقيمة في المنتصف والاسم تحتها. يُعرض عدادان جنباً إلى جنب.
+ */
 @Composable
 fun ArcGauge(
     value: Float?,
@@ -171,59 +206,65 @@ fun ArcGauge(
     label: String,
     unit: String,
     digits: Int = 0,
+    level: Level = Level.OK,
     modifier: Modifier = Modifier,
 ) {
-    val frac = if (value == null) 0f else ((value - min) / (max - min)).coerceIn(0f, 1f)
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(160.dp),
-        ) {
-            val side = size.minDimension
-            val stroke = side * 0.08f
-            val inset = stroke / 2 + size.width * 0.03f
-            val topLeft = Offset(inset, size.height - inset - side * 0.30f)
-            val arc = Size(size.width - inset * 2, side * 0.82f)
-            // اتجاه معكوس ليناسب القراءة من اليمين لليسار: التعبئة تبدأ من اليمين
-            val start = 30f
-            val sweep = 240f
-            drawArc(
-                Ink.track, start, -sweep, false, topLeft, arc,
-                style = Stroke(stroke, cap = StrokeCap.Butt),
-            )
-            if (value != null) {
+    val target = if (value == null) 0f else ((value - min) / (max - min)).coerceIn(0f, 1f)
+    val frac by animateFloatAsState(target, tween(300), label = "arc")
+    val color = levelColor(level)
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Ink.surface)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val side = size.minDimension
+                val stroke = side * 0.085f
+                val arcSide = side - stroke * 2f
+                val topLeft = Offset((size.width - arcSide) / 2f, (size.height - arcSide) / 2f)
+                val arcSize = Size(arcSide, arcSide)
+                // اتجاه معكوس ليناسب القراءة من اليمين لليسار: التعبئة تبدأ من اليمين
+                val start = 30f
+                val sweep = 240f
                 drawArc(
-                    Ink.accent, start, -sweep * frac, false, topLeft, arc,
-                    style = Stroke(stroke, cap = StrokeCap.Butt),
+                    Ink.surfaceHigh, start, -sweep, false, topLeft, arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round),
                 )
+                if (value != null && frac > 0.001f) {
+                    drawArc(
+                        color.copy(alpha = 0.22f), start, -sweep * frac, false, topLeft, arcSize,
+                        style = Stroke(stroke * 1.7f, cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color, start, -sweep * frac, false, topLeft, arcSize,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
+                }
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val r = arcSide / 2f - stroke * 1.2f
+                for (i in 0..12) {
+                    val a = Math.toRadians((start - sweep * i / 12).toDouble())
+                    val len = side * if (i % 3 == 0) 0.05f else 0.028f
+                    val p1 = Offset(c.x + cos(a).toFloat() * r, c.y + sin(a).toFloat() * r)
+                    val p2 = Offset(c.x + cos(a).toFloat() * (r - len), c.y + sin(a).toFloat() * (r - len))
+                    drawLine(Ink.muted.copy(alpha = 0.55f), p1, p2, strokeWidth = 2f)
+                }
             }
-            val c = Offset(size.width / 2f, topLeft.y + arc.height / 2f)
-            val r = arc.width / 2f - stroke * 1.45f
-            for (i in 0..12) {
-                val a = Math.toRadians((start - sweep * i / 12).toDouble())
-                val len = side * if (i % 3 == 0) 0.06f else 0.032f
-                val p1 = Offset(c.x + cos(a).toFloat() * r, c.y + sin(a).toFloat() * r)
-                val p2 = Offset(c.x + cos(a).toFloat() * (r - len), c.y + sin(a).toFloat() * (r - len))
-                drawLine(Ink.muted, p1, p2, strokeWidth = 2.5f)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    if (value == null) "--" else String.format(Locale.US, "%.${digits}f", value),
+                    fontFamily = Mono,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (value == null) Ink.textDim else if (level == Level.OK) Ink.text else color,
+                )
+                Text(unit, fontFamily = Mono, fontSize = 12.sp, color = Ink.muted)
             }
         }
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                if (value == null) "--" else String.format(Locale.US, "%.${digits}f", value),
-                fontFamily = Mono,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (value == null) Ink.textDim else Ink.text,
-            )
-            Text(unit, fontFamily = Mono, fontSize = 12.sp, color = Ink.muted)
-            Text(label, fontSize = 12.sp, color = Ink.muted)
-        }
+        Text(label, fontSize = 14.sp, color = Ink.textDim, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -251,6 +292,28 @@ fun NotConnectedCard(onOpenConnect: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             Text(stringResource(R.string.status_open_conn), fontSize = 14.sp)
         }
+    }
+}
+
+/** عنوان صفحة فرعية مع زر رجوع في جهة البداية. */
+@Composable
+fun SubHeaderTitle(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onBack) {
+            Icon(
+                painterResource(R.drawable.ic_chevron_down),
+                contentDescription = null,
+                tint = Ink.accent,
+                modifier = Modifier.size(30.dp).rotate(-90f),
+            )
+            Text(stringResource(R.string.back), fontSize = 18.sp, color = Ink.accent)
+        }
+        Spacer(Modifier.weight(1f))
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Medium, color = Ink.text)
+        Spacer(Modifier.width(12.dp))
     }
 }
 

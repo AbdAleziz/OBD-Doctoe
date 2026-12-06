@@ -1,7 +1,12 @@
 package com.obddoctor.ui
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -18,10 +24,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -30,11 +41,126 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.obddoctor.Conn
+import com.obddoctor.LocalePrefs
 import com.obddoctor.ObdViewModel
 import com.obddoctor.R
+import com.obddoctor.obd.Dimension
+import com.obddoctor.obd.Pid
+import com.obddoctor.obd.Thresholds
+import com.obddoctor.obd.UnitPrefs
+import com.obddoctor.obd.UnitSet
+import com.obddoctor.obd.Units
+import java.util.Locale
 
 /** رابط التواصل مع المطوّر على تيليجرام. */
 private const val CONTACT_URL = "https://t.me/AbdAleziz_1"
+
+/** صفّ اختيار بين قياسين: المختار بلون واضح والآخر باهت. */
+@Composable
+private fun ChoiceRow(
+    leftLabel: String,
+    rightLabel: String,
+    leftOn: Boolean,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            leftLabel,
+            fontSize = 15.sp,
+            color = if (leftOn) Ink.accent else Ink.textDim,
+            modifier = Modifier.weight(1f).clickable { onLeft() },
+        )
+        Text(
+            rightLabel,
+            fontSize = 15.sp,
+            color = if (!leftOn) Ink.accent else Ink.textDim,
+            modifier = Modifier.clickable { onRight() },
+        )
+    }
+}
+
+/** صفّ إعدادات وحدة واحدة: اسم البُعد ثم القياسان. */
+@Composable
+private fun UnitRow(
+    label: String,
+    dimension: Dimension,
+    prefs: UnitPrefs,
+    onChange: (UnitSet) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 14.sp, color = Ink.text, modifier = Modifier.weight(1f))
+        val metric = Units.unit(dimension, UnitPrefs(), "")
+        val imperial = Units.unit(dimension, UnitPrefs().all(UnitSet.IMPERIAL), "")
+        val metricOn = prefs.forDimension(dimension) == UnitSet.METRIC
+        ChoiceRow(
+            metric, imperial, metricOn,
+            onLeft = { onChange(UnitSet.METRIC) },
+            onRight = { onChange(UnitSet.IMPERIAL) },
+        )
+    }
+}
+
+/** زرّ ± لتعديل حدّ رقمي. الخانات العشرية تتبع حجم الخطوة فتظهر كل ضغطة. */
+@Composable
+private fun Stepper(value: Float, unit: String, step: Float, onChange: (Float) -> Unit) {
+    val digits = stepDecimals(step)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { onChange(snapToStep(value - step, step)) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
+            Text("-", fontSize = 18.sp, color = Ink.accent)
+        }
+        Text(
+            String.format(Locale.US, "%.${digits}f %s", value, unit),
+            fontSize = 13.sp,
+            color = Ink.text,
+            modifier = Modifier.width(86.dp),
+        )
+        TextButton(onClick = { onChange(snapToStep(value + step, step)) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
+            Text("+", fontSize = 18.sp, color = Ink.accent)
+        }
+    }
+}
+
+/** صفّ حدّين (تحذير وخطر) لحساس واحد. */
+@Composable
+private fun ThresholdRow(
+    label: String,
+    warn: Float,
+    bad: Float,
+    unit: String,
+    step: Float,
+    /** true للحدود التي يكون الأسوأ فيها هو الأقل (انخفاض الجهد): فيجب أن يبقى حد الخطر دون حد التحذير. */
+    lowIsBad: Boolean = false,
+    onChange: (Float, Float) -> Unit,
+) {
+    // حد التحذير لا يتجاوز حد الخطر أبداً (وبالعكس في الحدود الدنيا)، وإلا صار التحذير بلا معنى
+    fun newWarn(w: Float) = if (lowIsBad) w to minOf(bad, w) else w to maxOf(bad, w)
+    fun newBad(b: Float) = if (lowIsBad) maxOf(warn, b) to b else minOf(warn, b) to b
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, fontSize = 14.sp, color = Ink.text)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.thr_warn),
+                fontSize = 12.sp,
+                color = Ink.warn,
+                modifier = Modifier.width(52.dp),
+            )
+            Stepper(warn, unit, step) { val (w, b) = newWarn(it); onChange(w, b) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.thr_bad),
+                fontSize = 12.sp,
+                color = Ink.bad,
+                modifier = Modifier.width(52.dp),
+            )
+            Stepper(bad, unit, step) { val (w, b) = newBad(it); onChange(w, b) }
+        }
+    }
+}
 
 @Composable
 fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
@@ -42,6 +168,22 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val ecu by vm.ecu.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+    val vehicles by vm.vehicles.collectAsStateWithLifecycle()
+    val alerts by vm.alerts.collectAsStateWithLifecycle()
+    var showVehicles by rememberSaveable { mutableStateOf(false) }
+    val ctx = LocalContext.current
+
+    if (showVehicles) {
+        VehicleScreen(vm) { showVehicles = false }
+        return
+    }
+
+    val prefs = settings.units
+    val th = settings.thresholds
+    // حدود الحرارة تُعرض بوحدة العرض وتُخزَّن بالدرجة الأصلية
+    val tempUnit = Units.unit(Dimension.TEMPERATURE, prefs, "")
+    val showTemp = { v: Float -> Units.convert(v, Dimension.TEMPERATURE, prefs) }
+    val toTemp = { v: Float -> Units.toNativeTemperature(v, prefs) }
 
     Column(
         Modifier
@@ -67,7 +209,7 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                 },
             )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = onOpenConnect,
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
@@ -83,18 +225,140 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
             }
         }
 
+        // ---------------- الوحدات ----------------
         SectionTitle(stringResource(R.string.extra_units))
         Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.extra_units_kmh),
-                    fontSize = 15.sp,
-                    color = if (!settings.mph) Ink.accent else Ink.textDim,
-                    modifier = Modifier.weight(1f),
+            ChoiceRow(
+                stringResource(R.string.extra_units_metric),
+                stringResource(R.string.extra_units_imperial),
+                prefs.speed == UnitSet.METRIC && prefs.temperature == UnitSet.METRIC &&
+                    prefs.pressure == UnitSet.METRIC && prefs.fuel == UnitSet.METRIC &&
+                    prefs.volume == UnitSet.METRIC,
+                onLeft = { vm.setAllUnits(UnitSet.METRIC) },
+                onRight = { vm.setAllUnits(UnitSet.IMPERIAL) },
+            )
+            HorizontalDivider(color = Ink.line, modifier = Modifier.padding(vertical = 6.dp))
+            UnitRow(stringResource(R.string.extra_unit_speed), Dimension.SPEED, prefs) {
+                vm.setUnit(Dimension.SPEED, it)
+            }
+            UnitRow(stringResource(R.string.extra_unit_temp), Dimension.TEMPERATURE, prefs) {
+                vm.setUnit(Dimension.TEMPERATURE, it)
+            }
+            UnitRow(stringResource(R.string.extra_unit_pressure), Dimension.PRESSURE, prefs) {
+                vm.setUnit(Dimension.PRESSURE, it)
+            }
+            UnitRow(stringResource(R.string.extra_unit_fuel), Dimension.FUEL_PER_DISTANCE, prefs) {
+                vm.setUnit(Dimension.FUEL_PER_DISTANCE, it)
+            }
+            UnitRow(stringResource(R.string.extra_unit_volume), Dimension.VOLUME, prefs) {
+                vm.setUnit(Dimension.VOLUME, it)
+            }
+        }
+
+        // ---------------- حدود التنبيه ----------------
+        SectionTitle(stringResource(R.string.extra_thresholds))
+        Card {
+            ThresholdRow(
+                stringResource(R.string.thr_coolant),
+                showTemp(th.coolantWarn), showTemp(th.coolantBad), tempUnit, 1f,
+            ) { w, b ->
+                vm.setThresholds(
+                    th.copy(
+                        coolantWarn = toTemp(w).coerceIn(-40f, 150f),
+                        coolantBad = toTemp(b).coerceIn(-40f, 150f),
+                    ),
                 )
+            }
+            HorizontalDivider(color = Ink.line)
+            ThresholdRow(
+                stringResource(R.string.thr_oil),
+                showTemp(th.oilTempWarn), showTemp(th.oilTempBad), tempUnit, 1f,
+            ) { w, b ->
+                vm.setThresholds(
+                    th.copy(
+                        oilTempWarn = toTemp(w).coerceIn(-40f, 210f),
+                        oilTempBad = toTemp(b).coerceIn(-40f, 210f),
+                    ),
+                )
+            }
+            HorizontalDivider(color = Ink.line)
+            ThresholdRow(
+                stringResource(R.string.thr_intake),
+                showTemp(th.intakeTempWarn), showTemp(th.intakeTempBad), tempUnit, 1f,
+            ) { w, b ->
+                vm.setThresholds(
+                    th.copy(
+                        intakeTempWarn = toTemp(w).coerceIn(-40f, 150f),
+                        intakeTempBad = toTemp(b).coerceIn(-40f, 150f),
+                    ),
+                )
+            }
+            HorizontalDivider(color = Ink.line)
+            ThresholdRow(
+                stringResource(R.string.thr_rpm),
+                th.rpmWarn, th.rpmBad, "rpm", 100f,
+            ) { w, b ->
+                vm.setThresholds(
+                    th.copy(
+                        rpmWarn = w.coerceIn(1000f, 12000f),
+                        rpmBad = b.coerceIn(1000f, 12000f),
+                    ),
+                )
+            }
+            HorizontalDivider(color = Ink.line)
+            ThresholdRow(
+                stringResource(R.string.thr_voltage_low),
+                th.voltsLowWarn, th.voltsLowBad, "V", 0.1f, lowIsBad = true,
+            ) { w, b ->
+                vm.setThresholds(
+                    th.copy(
+                        voltsLowWarn = w.coerceIn(8f, 16f),
+                        voltsLowBad = b.coerceIn(8f, 16f),
+                    ),
+                )
+            }
+            HorizontalDivider(color = Ink.line)
+            ThresholdRow(
+                stringResource(R.string.thr_voltage_high),
+                th.voltsHighWarn, th.voltsHighBad, "V", 0.1f,
+            ) { w, b ->
+                vm.setThresholds(
+                    th.copy(
+                        voltsHighWarn = w.coerceIn(8f, 16f),
+                        voltsHighBad = b.coerceIn(8f, 16f),
+                    ),
+                )
+            }
+            HorizontalDivider(color = Ink.line)
+            ThresholdRow(
+                stringResource(R.string.thr_trim),
+                th.trimWarn, th.trimBad, "%", 1f,
+            ) { w, b ->
+                vm.setThresholds(
+                    th.copy(
+                        trimWarn = w.coerceIn(1f, 50f),
+                        trimBad = b.coerceIn(1f, 50f),
+                    ),
+                )
+            }
+        }
+
+        // ---------------- التنبيهات ----------------
+        SectionTitle(stringResource(R.string.extra_alerts))
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.extra_alerts_enabled), fontSize = 15.sp, color = Ink.text)
+                    Text(
+                        stringResource(R.string.extra_alerts_enabled_desc),
+                        fontSize = 12.sp,
+                        color = Ink.muted,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
                 Switch(
-                    checked = settings.mph,
-                    onCheckedChange = { vm.setMph(it) },
+                    checked = settings.alertsEnabled,
+                    onCheckedChange = { vm.setAlertsEnabled(it) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Ink.bg,
                         checkedTrackColor = Ink.accent,
@@ -102,12 +366,75 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                         uncheckedTrackColor = Ink.surfaceHigh,
                     ),
                 )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(R.string.extra_units_mph),
+                    stringResource(R.string.extra_alert_sound),
                     fontSize = 15.sp,
-                    color = if (settings.mph) Ink.accent else Ink.textDim,
+                    color = Ink.text,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = settings.alertSound,
+                    onCheckedChange = { vm.setAlertSound(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Ink.bg,
+                        checkedTrackColor = Ink.accent,
+                        uncheckedThumbColor = Ink.muted,
+                        uncheckedTrackColor = Ink.surfaceHigh,
+                    ),
                 )
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.extra_alert_vibrate),
+                    fontSize = 15.sp,
+                    color = Ink.text,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = settings.alertVibrate,
+                    onCheckedChange = { vm.setAlertVibrate(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Ink.bg,
+                        checkedTrackColor = Ink.accent,
+                        uncheckedThumbColor = Ink.muted,
+                        uncheckedTrackColor = Ink.surfaceHigh,
+                    ),
+                )
+            }
+            HorizontalDivider(color = Ink.line, modifier = Modifier.padding(vertical = 8.dp))
+            if (alerts.isEmpty()) {
+                Text(stringResource(R.string.extra_alert_none), fontSize = 12.sp, color = Ink.muted)
+            } else {
+                alerts.takeLast(5).reversed().forEach { a ->
+                    val name = stringResource(a.pid.labelRes)
+                    val shown = Units.convert(a.value, a.pid.dimension, prefs)
+                    Text(
+                        stringResource(
+                            R.string.extra_alert_last,
+                            name,
+                            String.format(Locale.US, "%.1f", shown) + " " +
+                                Units.unit(a.pid.dimension, prefs, a.pid.unit),
+                        ),
+                        fontSize = 12.sp,
+                        color = if (a.level == com.obddoctor.obd.Level.BAD) Ink.bad else Ink.warn,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+            }
+        }
+
+        // ---------------- اللغة ----------------
+        SectionTitle(stringResource(R.string.extra_language))
+        Card {
+            ChoiceRow(
+                stringResource(R.string.lang_ar),
+                stringResource(R.string.lang_en),
+                !LocalePrefs.isEnglish(),
+                onLeft = { switchLanguage(ctx, "ar") },
+                onRight = { switchLanguage(ctx, "en") },
+            )
         }
 
         SectionTitle(stringResource(R.string.extra_demo))
@@ -132,6 +459,28 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                         uncheckedTrackColor = Ink.surfaceHigh,
                     ),
                 )
+            }
+        }
+
+        SectionTitle(stringResource(R.string.vehicles_title))
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.vehicles_count, vehicles.size),
+                        fontSize = 15.sp,
+                        color = Ink.text,
+                    )
+                    Text(
+                        stringResource(R.string.vehicles_hint),
+                        fontSize = 12.sp,
+                        color = Ink.muted,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                TextButton(onClick = { showVehicles = true }) {
+                    Text(stringResource(R.string.vehicles_open), fontSize = 14.sp, color = Ink.accent)
+                }
             }
         }
 
@@ -187,7 +536,34 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                 color = Ink.muted,
                 modifier = Modifier.padding(top = 6.dp),
             )
+            Text(
+                stringResource(R.string.extra_license_terms),
+                fontSize = 11.sp,
+                color = Ink.muted,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
         Spacer(Modifier.height(28.dp))
     }
+}
+
+/** يبدّل لغة الواجهة ويعيد بناء الشاشة. */
+private fun switchLanguage(context: Context, tag: String) {
+    LocalePrefs.save(context, tag)
+    val act = context.findActivity()
+    if (act != null) {
+        act.recreate()
+    } else {
+        Toast.makeText(context, tag, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** يبحث عن الـ Activity داخل سلسلة السياقات. */
+private fun Context.findActivity(): android.app.Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }

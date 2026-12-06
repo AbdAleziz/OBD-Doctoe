@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.obddoctor.DiagUi
 import com.obddoctor.R
 import com.obddoctor.obd.Pid
+import com.obddoctor.obd.UnitPrefs
 import java.util.Locale
 
 /** «جاهز للفحص»: لمبة المحرك مطفأة، لا أكواد، وكل المراقبات المدعومة مكتملة. d = null → لا توجد بيانات بعد. */
@@ -78,27 +79,28 @@ fun InspectionBanner(d: DiagUi?) {
 fun statusText(s: Int, ready: String, notReady: String, off: String) =
     when (s) { 2 -> ready; 1 -> notReady; else -> off }
 
+@Composable
 fun midName(mid: Int): String = when (mid) {
-    in 0x01..0x04 -> "حساس الأوكسجين (بنك 1) #$mid"
-    in 0x05..0x08 -> "حساس الأوكسجين (بنك 2) #${mid - 4}"
-    0x21 -> "الكتلايزر - بنك 1"
-    0x22 -> "الكتلايزر - بنك 2"
-    0x31 -> "EGR - بنك 1"
-    0x32 -> "EGR - بنك 2"
-    0x39 -> "تبخير الوقود (0.040\")"
-    0x3A -> "تبخير الوقود (0.020\")"
-    0x3B -> "تبخير الوقود (0.090\")"
-    0x3C -> "تبخير الوقود (0.150\")"
-    in 0x41..0x48 -> "تسخين حساس الأوكسجين #${mid - 0x40}"
-    0xA1 -> "الاحتراق العشوائي - عام"
-    in 0xA2..0xAC -> "الاحتراق العشوائي - أسطوانة ${mid - 0xA1}"
+    in 0x01..0x04 -> stringResource(R.string.mid_o2_b1, mid)
+    in 0x05..0x08 -> stringResource(R.string.mid_o2_b2, mid - 4)
+    0x21 -> stringResource(R.string.mid_cat1)
+    0x22 -> stringResource(R.string.mid_cat2)
+    0x31 -> stringResource(R.string.mid_egr1)
+    0x32 -> stringResource(R.string.mid_egr2)
+    0x39 -> stringResource(R.string.mid_evap_0040)
+    0x3A -> stringResource(R.string.mid_evap_0020)
+    0x3B -> stringResource(R.string.mid_evap_0090)
+    0x3C -> stringResource(R.string.mid_evap_0150)
+    in 0x41..0x48 -> stringResource(R.string.mid_o2_heat, mid - 0x40)
+    0xA1 -> stringResource(R.string.mid_random_general)
+    in 0xA2..0xAC -> stringResource(R.string.mid_random_cyl, mid - 0xA1)
     else -> String.format(Locale.US, "MID %02X", mid)
 }
 
 
 /** صفوف جاهزية المراقبات (جاهز / غير جاهز / غير مدعوم). */
 @Composable
-fun ReadinessRows(list: List<Pair<String, Int>>?) {
+fun ReadinessRows(list: List<Pair<Int, Int>>?) {
     val na = stringResource(R.string.diag_na)
     val ready = stringResource(R.string.diag_ready)
     val notReady = stringResource(R.string.diag_not_ready)
@@ -109,7 +111,7 @@ fun ReadinessRows(list: List<Pair<String, Int>>?) {
         } else {
             list.forEach { (name, st) ->
                 InfoRow(
-                    name,
+                    stringResource(name),
                     statusText(st, ready, notReady, off),
                     when (st) { 2 -> Ink.ok; 1 -> Ink.warn; else -> Ink.muted },
                 )
@@ -170,20 +172,27 @@ fun CountersDetail(d: DiagUi) {
         if (counters.isNullOrEmpty()) {
             Text(stringResource(R.string.diag_na), fontSize = 14.sp, color = Ink.muted)
         } else {
-            counters.forEach { (name, v) -> InfoRow(name, v.toString(), mono = true) }
+            counters.forEach { (name, v) -> InfoRow(stringResource(name), v.toString(), mono = true) }
         }
     }
 }
 
 /** تفاصيل «بيانات تشغيل السيارة». */
 @Composable
-fun OpDataDetail(d: DiagUi) {
+fun OpDataDetail(d: DiagUi, prefs: UnitPrefs = UnitPrefs()) {
     Card {
         if (d.opData.isEmpty()) {
             Text(stringResource(R.string.diag_na), fontSize = 14.sp, color = Ink.muted)
         } else {
             d.opData.forEach { (p: Pid, v) ->
-                InfoRow(p.label, String.format(Locale.US, "%.0f %s", v, p.unit).trim(), mono = true)
+                InfoRow(
+                    stringResource(p.labelRes),
+                    String.format(
+                        Locale.US, "%.0f %s",
+                        displayValue(p, v, prefs) ?: v, displayUnit(p, prefs),
+                    ).trim(),
+                    mono = true,
+                )
             }
         }
     }
@@ -206,7 +215,7 @@ fun ServiceDetail(d: DiagUi) {
 
 /** تفاصيل «معلومات وحدة التحكم»: لمبة المحرك، الأكواد، الجهد، VIN، وإطار التجميد. */
 @Composable
-fun UnitDetail(d: DiagUi) {
+fun UnitDetail(d: DiagUi, prefs: UnitPrefs = UnitPrefs()) {
     Card {
         if (!d.done) {
             Text(stringResource(R.string.diag_na), fontSize = 14.sp, color = Ink.muted)
@@ -250,7 +259,14 @@ fun UnitDetail(d: DiagUi) {
             Text(stringResource(R.string.diag_empty), fontSize = 13.sp, color = Ink.muted)
         } else {
             d.freeze.forEach { (p, v) ->
-                InfoRow(p.label, String.format(Locale.US, "%.1f %s", v, p.unit), mono = true)
+                InfoRow(
+                    stringResource(p.labelRes),
+                    String.format(
+                        Locale.US, "%.1f %s",
+                        displayValue(p, v, prefs) ?: v, displayUnit(p, prefs),
+                    ),
+                    mono = true,
+                )
             }
         }
     }

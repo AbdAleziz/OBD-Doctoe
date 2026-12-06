@@ -1,5 +1,8 @@
 package com.obddoctor.obd
 
+import androidx.annotation.StringRes
+import com.obddoctor.R
+
 /**
  * وحدات التحكم وعناوين الطلب (CAN بمعرّف 11 بت، ISO 15765-4). رد الوحدة يأتي من العنوان + 8.
  *
@@ -8,12 +11,12 @@ package com.obddoctor.obd
  * (أكوادها تحتاج بروتوكول UDS/KWP الخاص بالشركة). لذلك هي هنا «محاولات» وليست مضمونة.
  * العنوان يُرسل للجهاز عبر ATSH، ويُطبَّق على CAN 11 بت فقط (انظر Elm327.applyEcuLocked).
  */
-enum class Ecu(val ar: String, val address: String, val hint: String) {
-    ENGINE("المحرك", "7E0", "وحدة التحكم بالمحرك (معياري)"),
-    TRANSMISSION("ناقل الحركة", "7E1", "وحدة التحكم بناقل الحركة (معياري)"),
-    ABS("نظام ABS / ESP", "7E3", "غير موحّد: قد لا يستجيب لـ OBD-II"),
-    CLUSTER("لوحة العدادات", "7E4", "غير موحّد: قد لا يستجيب لـ OBD-II"),
-    AIRBAG("نظام الوسائد", "7E6", "غير موحّد: قد لا يستجيب لـ OBD-II"),
-    BODY("وحدة الجسم", "7E7", "غير موحّد: قد لا يستجيب لـ OBD-II"),
-    ALL("كل الوحدات", "7DF", "بث عام لكل الوحدات"),
+enum class Ecu(@StringRes val labelRes: Int, val address: String, @StringRes val hintRes: Int) {
+    ENGINE(R.string.ecu_engine, "7E0", R.string.ecu_engine_hint),
+    TRANSMISSION(R.string.ecu_transmission, "7E1", R.string.ecu_transmission_hint),
+    ABS(R.string.ecu_abs, "7E3", R.string.ecu_nonstandard_hint),
+    CLUSTER(R.string.ecu_cluster, "7E4", R.string.ecu_nonstandard_hint),
+    AIRBAG(R.string.ecu_airbag, "7E6", R.string.ecu_nonstandard_hint),
+    BODY(R.string.ecu_body, "7E7", R.string.ecu_nonstandard_hint),
+    ALL(R.string.ecu_all, "7DF", R.string.ecu_all_hint),
 }

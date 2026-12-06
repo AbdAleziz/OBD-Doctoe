@@ -1,0 +1,462 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OBD Doctor</string>
+
+    <!-- Tabs -->
+    <string name="tab_status">Status</string>
+    <string name="tab_codes">Codes</string>
+    <string name="tab_diag">Diag</string>
+    <string name="tab_sensors">Sensors</string>
+    <string name="tab_extra">More</string>
+    <string name="tab_log">Log</string>
+
+    <string name="title_status">Status</string>
+    <string name="title_codes">Fault codes</string>
+    <string name="title_diag">Diagnostics</string>
+    <string name="title_sensors">Sensors</string>
+    <string name="title_extra">More</string>
+    <string name="title_log">Log</string>
+
+    <!-- General -->
+    <string name="cancel">Cancel</string>
+    <string name="loading">Reading…</string>
+
+    <!-- Connection -->
+    <string name="conn_sheet_title">Connect to an ELM327 device</string>
+    <string name="conn_bluetooth">Bluetooth</string>
+    <string name="conn_wifi">Wi-Fi</string>
+    <string name="conn_no_paired">No paired Bluetooth devices. Pair your ELM327 from the phone settings first (the PIN is usually 1234 or 0000).</string>
+    <string name="conn_refresh">Refresh the device list</string>
+    <string name="conn_host">Wi-Fi address</string>
+    <string name="conn_port">Port</string>
+    <string name="conn_connect">Connect</string>
+    <string name="conn_disconnect">Disconnect</string>
+    <string name="conn_connecting">Connecting…</string>
+    <string name="conn_cancel_connect">Cancel connection</string>
+    <string name="conn_idle">Not connected</string>
+    <string name="conn_connected">Connected to %1$s</string>
+    <string name="conn_failed">Connection failed</string>
+    <string name="conn_lost">Lost the connection to the device</string>
+    <string name="conn_no_answer">The device did not answer the car. Turn the ignition ON and try again.</string>
+    <string name="conn_address">ECU address</string>
+
+    <!-- Status -->
+    <string name="status_disconnected_title">No ELM327 device connected</string>
+    <string name="status_disconnected_body">Open the connection menu from the link icon at the top, then pick a Bluetooth device or enter the Wi-Fi address.</string>
+    <string name="status_open_conn">Open connection</string>
+    <string name="status_demo_badge">Demo mode</string>
+    <string name="status_section_main">Main readings</string>
+    <string name="status_section_more">More readings</string>
+    <string name="status_gauge_rpm">Tachometer</string>
+    <string name="status_gauge_speed">Speedometer</string>
+    <string name="dash_customize">Customize</string>
+    <string name="dash_edit_title">Customize the status screen</string>
+    <string name="dash_done">Done</string>
+    <string name="dash_reset">Restore defaults</string>
+    <string name="dash_current">Items shown (in order)</string>
+    <string name="dash_add_title">Add an item</string>
+    <string name="dash_empty">No items. Add one from the list below.</string>
+    <string name="dash_gauge">Gauge</string>
+    <string name="dash_tile">Tile</string>
+    <string name="dash_up">Move up</string>
+    <string name="dash_drag">Drag to reorder</string>
+    <string name="dash_hint">Tap the ☰ icon and drag it up or down to reorder. The first item appears at the top of the status screen.</string>
+    <string name="dash_down">Move down</string>
+    <string name="dash_remove">Remove</string>
+
+    <!-- Faults -->
+    <string name="faults_none">No stored faults</string>
+    <string name="faults_count">Fault count: %1$d</string>
+    <string name="faults_mil_on">Engine light (MIL) is on</string>
+    <string name="faults_mil_off">Engine light (MIL) is off</string>
+    <string name="faults_rescan">Scan again</string>
+    <string name="faults_clear">Clear codes</string>
+    <string name="faults_clear_title">Clear the codes?</string>
+    <string name="faults_clear_body">The engine light will go off and the monitor readiness will reset. The app saves the codes in the log automatically before clearing, but a real fault will come back.</string>
+    <string name="faults_clear_confirm">Clear</string>
+    <string name="faults_pending">Pending</string>
+    <string name="faults_clear_failed">The ECU rejected the clear command. Try with the ignition ON and the engine off, then scan again.</string>
+    <string name="read_failed">Could not read from the control unit. Make sure the ignition is ON and that the selected unit supports OBD-II, then try again. (This is not proof that the car has no faults.)</string>
+    <string name="faults_unknown">Code not found in the local database</string>
+    <string name="faults_search_hint">Search for a code by your vehicle type.</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_run">Run diagnostics</string>
+    <string name="diag_status">Control unit status</string>
+    <string name="diag_count">Code count</string>
+    <string name="diag_complete">Monitors complete</string>
+    <string name="diag_incomplete">Monitors not complete</string>
+    <string name="diag_ready">Ready</string>
+    <string name="diag_not_ready">Not ready</string>
+    <string name="diag_not_supported">Not supported</string>
+    <string name="diag_readiness">Readiness monitors</string>
+    <string name="diag_freeze">Freeze frame (at fault time)</string>
+    <string name="diag_voltage">Control unit voltage</string>
+    <string name="diag_empty">No data read yet. Tap “Run diagnostics”.</string>
+    <string name="diag_insp_ready">Ready for inspection</string>
+    <string name="diag_insp_not_ready">Not ready for inspection</string>
+    <string name="diag_insp_note">Check the inspection requirements in your country or state with the relevant authority.</string>
+    <string name="diag_cycle">Current drive cycle readiness</string>
+    <string name="diag_cycle_off">Not enabled</string>
+    <string name="diag_mode06">Diagnostic monitors (mode 06)</string>
+    <string name="diag_mode06_failed">Failed: %1$d of %2$d</string>
+    <string name="diag_mode06_note">Values are raw as returned by the unit; pass or fail is decided by comparing them with the lower and upper limits.</string>
+    <string name="diag_counters">Performance counters</string>
+    <string name="diag_counters_n">Available: %1$d</string>
+    <string name="diag_opdata">Vehicle operating data</string>
+    <string name="diag_service">Service routines (mode 08)</string>
+    <string name="diag_service_n">Supported tests: %1$d</string>
+    <string name="diag_service_note">For display only: the app does not run any test that controls the car.</string>
+    <string name="diag_na">Not available</string>
+    <string name="diag_pass">Pass</string>
+    <string name="diag_fail">Fail</string>
+    <string name="diag_min_max">Limits: %1$d – %2$d</string>
+    <string name="diag_vin">VIN</string>
+
+    <!-- Sensors -->
+    <string name="sensors_hint">All readings come straight from the control unit, with the raw values so you can verify the accuracy.</string>
+    <string name="sensors_available">Available</string>
+    <string name="sensors_unsupported">Not supported on this car</string>
+    <string name="sensors_invalid">No valid reading</string>
+
+    <!-- More -->
+    <string name="extra_connection">Connection</string>
+    <string name="extra_units">Units</string>
+    <string name="extra_demo">Demo mode</string>
+    <string name="extra_demo_desc">Shows sample readings so you can preview the app without a car.</string>
+    <string name="extra_units_kmh">km/h</string>
+    <string name="extra_units_mph">mph</string>
+    <string name="extra_about">About</string>
+    <string name="extra_about_body">OBD Doctor — a car diagnostics app that works with ELM327 devices (Bluetooth or Wi-Fi). It reads engine data, stored codes and monitor readiness, and validates every value before showing it.</string>
+    <string name="extra_developer">Developer</string>
+    <string name="extra_developer_name">Abdulaziz</string>
+    <string name="extra_contact_user">\@AbdAleziz_1</string>
+    <string name="extra_copyright">© 2026 Abdulaziz — MIT licensed</string>
+    <string name="extra_license_terms">Use, modification and redistribution are allowed provided the name of the author, the copyright notice and the LICENSE file are kept in every copy or substantial part.</string>
+    <string name="extra_tips">Tips</string>
+    <string name="extra_tips_body">• Turn the ignition on before reading.
+• “Not available” means the car does not support that sensor.
+• Read the codes before clearing them.
+• With Wi-Fi: first join the ELM327 private Wi-Fi network from the phone settings.</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="conn_connected_short">Connected</string>
+    <string name="conn_no_permission">Bluetooth permission is not granted. Allow it in the app settings.</string>
+    <string name="conn_bad_host">The Wi-Fi address must be a local network address such as 192.168.0.10</string>
+    <string name="conn_bad_port">Invalid port number (from 1 to 65535)</string>
+    <string name="crash_title">The app crashed on startup. Tap “Copy report” and send it to the developer.</string>
+    <string name="crash_copy">Copy report</string>
+    <string name="crash_retry">Restart the app</string>
+    <string name="mil_title_on">Engine light: on</string>
+    <string name="mil_title_off">Engine light: off</string>
+    <string name="mil_title_na">Engine light: unknown</string>
+    <string name="dist_since_reset">Distance since reset: %1$s</string>
+    <string name="runtime_since_reset">Runtime since reset: %1$s</string>
+    <string name="reset_codes_mil">Reset codes and engine light</string>
+    <string name="dtc_card_title">Fault codes</string>
+    <string name="dtc_confirmed">Confirmed: %1$s</string>
+    <string name="dtc_pending">Pending: %1$s</string>
+    <string name="dtc_permanent">Permanent: %1$s</string>
+    <string name="freeze_card_title">Freeze frame</string>
+    <string name="freeze_none">No recorded frames</string>
+    <string name="freeze_values">%1$d readings recorded</string>
+    <string name="db_card_title">Code database</string>
+    <string name="db_count">%1$d codes</string>
+    <string name="db_search">Search in Arabic, by code, or by manufacturer</string>
+    <string name="db_maker_all">All manufacturers</string>
+    <string name="db_arabic_count">%1$d codes with a full Arabic explanation</string>
+    <string name="db_sys_all">All</string>
+    <string name="db_sys_p">P engine and transmission</string>
+    <string name="db_sys_b">B body</string>
+    <string name="db_sys_c">C chassis</string>
+    <string name="db_sys_u">U network</string>
+    <string name="db_results">%1$d results</string>
+    <string name="db_english_note">Description in English (not translated yet)</string>
+    <string name="back">Back</string>
+    <string name="na">NA</string>
+    <string name="diag_insp_na">Inspection readiness: not available</string>
+    <string name="diag_t_readiness">Readiness monitors</string>
+    <string name="diag_t_monitors">Diagnostic monitors</string>
+    <string name="diag_t_service">Service routines</string>
+    <string name="diag_t_unit">Control unit information</string>
+    <string name="diag_since_reset">Since reset: %1$s</string>
+    <string name="diag_this_cycle">This cycle: %1$s</string>
+    <string name="diag_failed_s">Failed: %1$s</string>
+    <string name="diag_avail_s">Available: %1$s</string>
+    <string name="diag_ready_of">%1$d / %2$d ready</string>
+    <string name="diag_back">Back</string>
+    <string name="sensors_empty_title">No data</string>
+    <string name="sensors_empty_body">Open the connection to get the information</string>
+    <string name="sensors_none_selected">You have not added any sensor yet. Tap + to pick sensors.</string>
+    <string name="sensors_add_title">Add sensors</string>
+    <string name="sensors_done">Done</string>
+    <string name="sensors_share">Share readings</string>
+    <string name="sensors_share_empty">No readings to share yet</string>
+    <string name="sensors_add_cd">Add sensor</string>
+    <string name="sensors_share_header">OBD Doctor readings</string>
+    <string name="car_unknown">Unidentified vehicle</string>
+    <string name="car_model_offline">Model not available: it needs internet, or the car does not return a complete VIN.</string>
+    <string name="car_protocol">Protocol: %1$s</string>
+    <string name="car_supported">Sensors supported by the car: %1$d.</string>
+    <string name="car_hidden">%1$d unsupported sensors hidden from the screen.</string>
+
+    <!-- Log: session recordings and the fault log -->
+    <string name="log_data">Session recordings</string>
+    <string name="log_data_sub">Save road readings to CSV and share them</string>
+    <string name="log_faults">Fault log</string>
+    <string name="log_faults_sub">%1$d snapshots with date and vehicle</string>
+    <string name="log_recorder">Live recorder</string>
+    <string name="log_recording">Recording</string>
+    <string name="log_idle">Not recording</string>
+    <string name="log_start">Start recording</string>
+    <string name="log_stop">Stop and save</string>
+    <string name="log_samples_n">%1$d samples</string>
+    <string name="log_need_connection">Recording needs a connection to an ELM327 device (demo mode works too).</string>
+    <string name="log_pick_pids">Sensors to record</string>
+    <string name="log_picked_n">%1$d sensors selected</string>
+    <string name="log_sessions">Saved sessions</string>
+    <string name="log_no_sessions">No saved sessions yet. Start recording above.</string>
+    <string name="log_session_sub">%1$s • %2$d samples</string>
+    <string name="log_share_csv">Share CSV</string>
+    <string name="log_share_missing">The session file is missing</string>
+    <string name="log_share_failed">Sharing failed</string>
+    <string name="log_delete">Delete</string>
+    <string name="log_delete_confirm">Delete the recording from %1$s permanently? This cannot be undone.</string>
+    <string name="log_session_title">Session details</string>
+    <string name="log_started_at">Started at</string>
+    <string name="log_duration">Duration</string>
+    <string name="dur_h_m">%1$sh %2$sm</string>
+    <string name="dur_m_s">%1$sm %2$ss</string>
+    <string name="dur_s">%1$ss</string>
+    <string name="list_sep">,</string>
+    <string name="log_car">Vehicle</string>
+    <string name="log_charts">Charts</string>
+    <string name="log_chart_empty">Not enough data to plot</string>
+    <string name="log_stat_min">Min %1$.1f</string>
+    <string name="log_stat_avg">Avg %1$.1f</string>
+    <string name="log_stat_max">Max %1$.1f</string>
+    <string name="log_live_chart">Live chart</string>
+    <string name="log_compare">Compare</string>
+    <string name="log_snapshots_n">%1$d snapshots</string>
+    <string name="log_pick_before">Pick the “before” snapshot</string>
+    <string name="log_pick_after">Pick the “after” snapshot</string>
+    <string name="log_compare_done">Two snapshots picked. Result:</string>
+    <string name="log_compare_result">Comparison result</string>
+    <string name="log_reset_pick">Pick again</string>
+    <string name="log_faults_empty">No snapshots in the log. They are saved automatically on every code clear.</string>
+    <string name="log_kind_scan">Scan</string>
+    <string name="log_kind_before">Before clear</string>
+    <string name="log_kind_after">After clear</string>
+    <string name="log_codes_n">%1$d codes</string>
+    <string name="log_more_codes">and %1$d more codes</string>
+    <string name="log_before">Before</string>
+    <string name="log_after">After</string>
+    <string name="log_kept">Kept</string>
+    <string name="log_added">Added</string>
+    <string name="log_removed">Removed</string>
+    <string name="log_diff_title">From %1$s to %2$s</string>
+    <string name="log_diff_same">No difference between the two snapshots.</string>
+
+    <!-- Vehicle profiles -->
+    <string name="vehicles_title">Vehicles</string>
+    <string name="vehicles_count">%1$d vehicles saved</string>
+    <string name="vehicles_hint">Each vehicle has a profile built from its VIN with its history and settings.</string>
+    <string name="vehicles_open">Manage</string>
+    <string name="vehicles_empty">No vehicles saved yet. A vehicle is saved automatically when its VIN is read.</string>
+    <string name="vehicles_rename">Rename</string>
+    <string name="vehicles_apply">Use its settings</string>
+    <string name="vehicles_delete">Delete</string>
+    <string name="vehicles_delete_title">Delete the vehicle profile?</string>
+    <string name="vehicles_delete_body">The profile of “%1$s” and its settings will be deleted. Session logs and fault snapshots stay saved.</string>
+    <string name="vehicles_delete_confirm">Delete</string>
+    <string name="vehicles_save">Save</string>
+    <string name="vehicles_sessions_n">Sessions: %1$d</string>
+    <string name="vehicles_snapshots_n">Fault snapshots: %1$d</string>
+    <string name="vehicles_first">First seen</string>
+    <string name="vehicles_last">Last seen</string>
+
+    <!-- PDF report -->
+    <string name="report_pdf">PDF report (for the workshop or to sell the car)</string>
+    <string name="report_share">Share the report</string>
+    <string name="report_failed">Could not create the report</string>
+
+    <!-- Sensor groups -->
+    <string name="group_engine">Engine</string>
+    <string name="group_fuel">Fuel</string>
+    <string name="group_electric">Electric</string>
+    <string name="group_emission">Emissions</string>
+    <string name="group_other">Other</string>
+
+    <!-- Sensor names -->
+    <string name="pid_rpm">Engine speed</string>
+    <string name="pid_speed">Vehicle speed</string>
+    <string name="pid_coolant">Engine coolant temperature</string>
+    <string name="pid_load">Engine load</string>
+    <string name="pid_throttle">Throttle position</string>
+    <string name="pid_cmd_throttle">Commanded throttle</string>
+    <string name="pid_intake_temp">Intake air temperature</string>
+    <string name="pid_maf">Air flow (MAF)</string>
+    <string name="pid_map">Intake manifold pressure</string>
+    <string name="pid_timing">Ignition timing</string>
+    <string name="pid_runtime">Engine runtime</string>
+    <string name="pid_volts">Control unit voltage</string>
+    <string name="pid_ambient">Ambient temperature</string>
+    <string name="pid_fuel_level">Fuel level</string>
+    <string name="pid_short_trim">Short term fuel trim</string>
+    <string name="pid_long_trim">Long term fuel trim</string>
+    <string name="pid_fuel_pressure">Fuel pressure</string>
+    <string name="pid_oil_temp">Engine oil temperature</string>
+    <string name="pid_economy">Fuel rate</string>
+    <string name="pid_dist_mil">Distance travelled with MIL on</string>
+    <string name="pid_dist_clear">Distance since codes cleared</string>
+    <string name="pid_warmups">Warm-ups since codes cleared</string>
+    <string name="pid_mil_time">Time with MIL on</string>
+    <string name="pid_runtime_clear">Runtime since codes cleared</string>
+    <string name="pid_fuel_type">Fuel type</string>
+    <string name="pid_rail_pressure">Fuel rail pressure</string>
+    <string name="pid_rail_pressure_vac">Fuel rail pressure (vacuum)</string>
+    <string name="pid_fuel_temp">Fuel temperature</string>
+    <string name="pid_ethanol">Ethanol content</string>
+    <string name="pid_fuel_per_100km">Fuel consumption per 100 km</string>
+    <string name="pid_fuel_used">Fuel used</string>
+
+    <!-- Control units -->
+    <string name="ecu_engine">Engine</string>
+    <string name="ecu_engine_hint">Engine control unit (standard)</string>
+    <string name="ecu_transmission">Transmission</string>
+    <string name="ecu_transmission_hint">Transmission control unit (standard)</string>
+    <string name="ecu_abs">ABS / ESP</string>
+    <string name="ecu_cluster">Instrument cluster</string>
+    <string name="ecu_airbag">Airbag system</string>
+    <string name="ecu_body">Body unit</string>
+    <string name="ecu_all">All units</string>
+    <string name="ecu_all_hint">Broadcast to every unit</string>
+    <string name="ecu_nonstandard_hint">Not standardised: may not respond to OBD-II</string>
+
+    <!-- Readiness monitors -->
+    <string name="mon_oxid">Misfire detection</string>
+    <string name="mon_fuel_system">Fuel system</string>
+    <string name="mon_combined">Combined components</string>
+    <string name="mon_nmhc">NMHC catalyst</string>
+    <string name="mon_nox_scr">NOx / SCR aftertreatment</string>
+    <string name="mon_turbo">Turbo pressure</string>
+    <string name="mon_exhaust">Exhaust sensor</string>
+    <string name="mon_dpf">Diesel particulate filter</string>
+    <string name="mon_egr_vnt">EGR / VNT</string>
+    <string name="mon_catalyst">Catalyst</string>
+    <string name="mon_catalyst_heated">Heated catalyst</string>
+    <string name="mon_evap">Evaporative system</string>
+    <string name="mon_secondary_air">Secondary air injection</string>
+    <string name="mon_ac">Air conditioning</string>
+    <string name="mon_o2">Oxygen sensor</string>
+    <string name="mon_o2_heated">Oxygen sensor heater</string>
+
+    <!-- Performance counters (mode 09) -->
+    <string name="cnt_obdcond">Monitor conditions completed</string>
+    <string name="cnt_igncntr">Engine ignition cycles</string>
+    <string name="cnt_cat1_comp">Catalyst 1: completed</string>
+    <string name="cnt_cat1_cond">Catalyst 1: conditions</string>
+    <string name="cnt_cat2_comp">Catalyst 2: completed</string>
+    <string name="cnt_cat2_cond">Catalyst 2: conditions</string>
+    <string name="cnt_o2s1_comp">Oxygen sensor 1: completed</string>
+    <string name="cnt_o2s1_cond">Oxygen sensor 1: conditions</string>
+    <string name="cnt_o2s2_comp">Oxygen sensor 2: completed</string>
+    <string name="cnt_o2s2_cond">Oxygen sensor 2: conditions</string>
+    <string name="cnt_egr_comp">EGR/VVT: completed</string>
+    <string name="cnt_egr_cond">EGR/VVT: conditions</string>
+    <string name="cnt_air_comp">Secondary air: completed</string>
+    <string name="cnt_air_cond">Secondary air: conditions</string>
+    <string name="cnt_evap_comp">Evaporative system: completed</string>
+    <string name="cnt_evap_cond">Evaporative system: conditions</string>
+    <string name="cnt_so2s1_comp">Oxygen sensor heater 1: completed</string>
+    <string name="cnt_so2s1_cond">Oxygen sensor heater 1: conditions</string>
+    <string name="cnt_so2s2_comp">Oxygen sensor heater 2: completed</string>
+    <string name="cnt_so2s2_cond">Oxygen sensor heater 2: conditions</string>
+
+    <!-- Mode 06 monitor names -->
+    <string name="mid_o2_b1">Oxygen sensor (bank 1) #%1$d</string>
+    <string name="mid_o2_b2">Oxygen sensor (bank 2) #%1$d</string>
+    <string name="mid_cat1">Catalyst - bank 1</string>
+    <string name="mid_cat2">Catalyst - bank 2</string>
+    <string name="mid_egr1">EGR - bank 1</string>
+    <string name="mid_egr2">EGR - bank 2</string>
+    <string name="mid_evap_0040">Evaporative system (0.040\")</string>
+    <string name="mid_evap_0020">Evaporative system (0.020\")</string>
+    <string name="mid_evap_0090">Evaporative system (0.090\")</string>
+    <string name="mid_evap_0150">Evaporative system (0.150\")</string>
+    <string name="mid_o2_heat">Oxygen sensor heater #%1$d</string>
+    <string name="mid_random_general">Misfire - general</string>
+    <string name="mid_random_cyl">Misfire - cylinder %1$d</string>
+
+    <!-- PDF report -->
+    <string name="rep_title">Vehicle inspection report</string>
+    <string name="rep_car_info">Vehicle information</string>
+    <string name="rep_unknown_car">Unidentified vehicle</string>
+    <string name="rep_vin">VIN: </string>
+    <string name="rep_inspection_state">Inspection status</string>
+    <string name="rep_readiness">Readiness: </string>
+    <string name="rep_mil">Engine light: </string>
+    <string name="rep_mil_on">on</string>
+    <string name="rep_mil_off">off</string>
+    <string name="rep_dtc_count">Code count: </string>
+    <string name="rep_dtc_codes">Fault codes (</string>
+    <string name="rep_no_codes">No recorded fault codes.</string>
+    <string name="rep_readiness_monitors">Readiness monitors</string>
+    <string name="rep_freeze">Freeze frame (at fault time)</string>
+    <string name="rep_counters">Performance counters</string>
+    <string name="rep_note">This report was generated by the OBD Doctor app through an ELM327 device and summarises what the control unit returned. It does not replace a proper mechanical inspection, and the code advice is indicative only.</string>
+    <string name="rep_status_ready">Ready</string>
+    <string name="rep_status_not_ready">Not ready</string>
+    <string name="rep_status_unsupported">Not supported</string>
+    <string name="rep_make">Make</string>
+    <string name="rep_model">Model</string>
+    <string name="rep_year">Year</string>
+    <string name="rep_engine">Engine</string>
+    <string name="rep_country">Country of origin</string>
+    <string name="rep_fuel">Fuel</string>
+    <string name="rep_protocol">Protocol</string>
+    <string name="rep_ecu">Control unit</string>
+    <string name="rep_permanent">(permanent)</string>
+    <string name="report_na">Not available</string>
+    <string name="na_value">Not available</string>
+
+    <!-- Units and alerts -->
+    <string name="extra_units_metric">Metric</string>
+    <string name="extra_units_imperial">Imperial</string>
+    <string name="extra_unit_speed">Speed</string>
+    <string name="extra_unit_temp">Temperature</string>
+    <string name="extra_unit_pressure">Pressure</string>
+    <string name="extra_unit_fuel">Fuel consumption</string>
+    <string name="extra_unit_volume">Volume</string>
+    <string name="extra_thresholds">Alert thresholds</string>
+    <string name="thr_coolant">Engine coolant</string>
+    <string name="thr_oil">Engine oil</string>
+    <string name="thr_intake">Intake air</string>
+    <string name="thr_rpm">Engine speed</string>
+    <string name="thr_voltage">Battery voltage</string>
+    <string name="thr_trim">Fuel trim</string>
+    <string name="thr_warn">Warning</string>
+    <string name="thr_bad">Critical</string>
+    <string name="extra_alerts">Alerts</string>
+    <string name="extra_alerts_enabled">Threshold alerts</string>
+    <string name="extra_alerts_enabled_desc">A beep and a vibration when a reading passes the limit you set.</string>
+    <string name="extra_alert_sound">Sound</string>
+    <string name="extra_alert_vibrate">Vibration</string>
+    <string name="extra_alert_none">No alerts recorded yet.</string>
+    <string name="extra_alert_last">%1$s: %2$s</string>
+
+    <!-- Language -->
+    <string name="extra_language">Language</string>
+    <string name="lang_ar">العربية</string>
+    <string name="lang_en">English</string>
+
+    <!-- Bluetooth LE -->
+    <string name="conn_ble">Bluetooth LE</string>
+    <string name="conn_ble_scan">Scan</string>
+    <string name="conn_ble_stop">Stop</string>
+    <string name="conn_ble_scanning">Scanning for nearby devices…</string>
+    <string name="conn_ble_none">No nearby wireless devices. Make sure the ELM327 is powered and plugged into the car.</string>
+    <string name="sensors_computed">Computed in the app</string>
+    <string name="thr_voltage_low">Battery voltage (low limit)</string>
+    <string name="thr_voltage_high">Battery voltage (high limit)</string>
+</resources>

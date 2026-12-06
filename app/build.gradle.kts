@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// R8 (تصغير الكود والموارد) مفعّل دائماً. لعزل مشكلة يُشتبه أنها من التصغير يكفي ضبط
+// OBD_NO_MINIFY=1 كمتغير بيئة عند البناء، دون تعديل أي ملف.
+val minify = System.getenv("OBD_NO_MINIFY") != "1"
+
 android {
     namespace = "com.obddoctor"
     compileSdk = 34
@@ -45,9 +49,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
         release {
-            // معطّل مؤقتاً لعزل سبب إغلاق التطبيق عند الفتح. يُعاد تفعيله (true) بعد التأكد.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = minify
+            isShrinkResources = minify
             isDebuggable = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
@@ -70,4 +73,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // اختبارات JVM صرفة (بدون أندرويد): Elm327 وDtcDb وVinDecoder والتخزين
+    testImplementation("junit:junit:4.13.2")
+    // org.json حقيقي على مسار الاختبار (نسخة أندرويد المموّهة لا تعمل في اختبارات JVM)
+    testImplementation("org.json:json:20240303")
 }

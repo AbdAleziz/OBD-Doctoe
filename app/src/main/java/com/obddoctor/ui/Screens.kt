@@ -47,6 +47,7 @@ enum class Tab(val title: Int, val label: Int, val icon: Int) {
     CODES(R.string.title_codes, R.string.tab_codes, R.drawable.ic_codes),
     DIAG(R.string.title_diag, R.string.tab_diag, R.drawable.ic_diag),
     SENSORS(R.string.title_sensors, R.string.tab_sensors, R.drawable.ic_sensors),
+    LOG(R.string.title_log, R.string.tab_log, R.drawable.ic_log),
     EXTRA(R.string.title_extra, R.string.tab_extra, R.drawable.ic_extras),
 }
 
@@ -59,7 +60,7 @@ fun App(vm: ObdViewModel) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val sensorSel by vm.sensorSel.collectAsStateWithLifecycle()
-    val liveNow by vm.live.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val shareHeader = stringResource(R.string.sensors_share_header)
 
     BackHandler(tab != Tab.STATUS) { tab = Tab.STATUS }
@@ -71,13 +72,18 @@ fun App(vm: ObdViewModel) {
                     Box {
                         TopBar(
                             title = stringResource(tab.title),
-                            ecuLabel = ecu.ar,
+                            ecuLabel = stringResource(ecu.labelRes),
                             onEcuClick = { ecuMenu = true },
                             trailing = {
                                 if (tab == Tab.SENSORS) {
                                     Row {
                                         IconButton(onClick = {
-                                            shareSensors(context, sensorsShareText(shareHeader, sensorSel, liveNow))
+                                            shareSensors(
+                                                context,
+                                                sensorsShareText(
+                                                    context, shareHeader, sensorSel, vm.live.value, settings.units,
+                                                ),
+                                            )
                                         }) {
                                             Icon(
                                                 painterResource(R.drawable.ic_send),
@@ -115,8 +121,12 @@ fun App(vm: ObdViewModel) {
                                 DropdownMenuItem(
                                     text = {
                                         Column {
-                                            Text(e.ar, fontSize = 15.sp, color = Ink.text)
-                                            Text(e.address + " - " + e.hint, fontSize = 12.sp, color = Ink.muted)
+                                            Text(stringResource(e.labelRes), fontSize = 15.sp, color = Ink.text)
+                                            Text(
+                                                e.address + " - " + stringResource(e.hintRes),
+                                                fontSize = 12.sp,
+                                                color = Ink.muted,
+                                            )
                                         }
                                     },
                                     onClick = {
@@ -132,6 +142,7 @@ fun App(vm: ObdViewModel) {
                         Tab.CODES -> FaultsScreen(vm) { showConnect = true }
                         Tab.DIAG -> DiagnosticsScreen(vm) { showConnect = true }
                         Tab.SENSORS -> SensorsScreen(vm) { showConnect = true }
+                        Tab.LOG -> LogScreen(vm) { showConnect = true }
                         Tab.EXTRA -> ExtrasScreen(vm) { showConnect = true }
                     }
                 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -48,14 +49,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.obddoctor.Conn
 import com.obddoctor.ObdViewModel
+import com.obddoctor.PidState
 import com.obddoctor.R
 import com.obddoctor.obd.DashItem
 import com.obddoctor.obd.DashLayout
+import com.obddoctor.obd.Level
+import com.obddoctor.obd.Group
+import com.obddoctor.obd.levelOf
 import com.obddoctor.obd.Pid
 import com.obddoctor.obd.WidgetKind
-
-private fun speedOf(v: Float?, mph: Boolean): Float? =
-    v?.let { if (mph) it * 0.621371f else it }
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun StatusScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
@@ -73,11 +77,19 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
     val live by vm.live.collectAsStateWithLifecycle()
     val conn by vm.conn.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val items by vm.dash.collectAsStateWithLifecycle()
+    val allItems by vm.dash.collectAsStateWithLifecycle()
+    val avail by vm.available.collectAsStateWithLifecycle()
+    val car by vm.car.collectAsStateWithLifecycle()
+    val protocol by vm.protocolName.collectAsStateWithLifecycle()
+    val supportedCount by vm.supportedCount.collectAsStateWithLifecycle()
+    val alerts by vm.alerts.collectAsStateWithLifecycle()
+    // نخفي ما أعلنت السيارة أنها لا تدعمه بدل عرض بطاقات فارغة دائماً
+    val items = allItems.filter { avail[it.pid] != PidState.UNSUPPORTED }
+    val hiddenCount = allItems.size - items.size
     val scroll = rememberScrollState()
 
-    val mph = settings.mph
-    val speedUnit = if (mph) "mph" else "km/h"
+    val prefs = settings.units
+    val thresholds = settings.thresholds
 
     Column(
         Modifier
@@ -86,6 +98,33 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
             .padding(horizontal = 16.dp),
     ) {
         ConnectionBanner(conn, (conn as? Conn.Connected)?.name)
+
+        // آخر تنبيه: مرئي في الشاشة لا صوتاً فقط، ويختفي بعد نصف دقيقة
+        var alertTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        // المفتاح وقت آخر تنبيه لا عدد التنبيهات: القائمة محدودة بـ 20 فيتوقف حجمها عن التغير فلا يُعاد المؤقّت
+        LaunchedEffect(alerts.lastOrNull()?.at) {
+            delay(30_000)
+            alertTick = System.currentTimeMillis()
+        }
+        alerts.lastOrNull()?.takeIf { alertTick - it.at < 30_000L }?.let { a ->
+            Card(Modifier.padding(top = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(
+                            R.string.extra_alert_last,
+                            stringResource(a.pid.labelRes),
+                            String.format(
+                                Locale.US, "%.1f",
+                                displayValue(a.pid, a.value, prefs) ?: a.value,
+                            ) + " " + displayUnit(a.pid, prefs),
+                        ),
+                        fontSize = 14.sp,
+                        color = if (a.level == Level.BAD) Ink.bad else Ink.warn,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
 
         if (conn !is Conn.Connected) {
             Card(Modifier.padding(top = 6.dp)) {
@@ -112,6 +151,53 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
             }
         }
 
+        if (conn is Conn.Connected && (car != null || protocol != null)) {
+            Card(Modifier.padding(top = 6.dp)) {
+                Text(
+                    car?.title ?: stringResource(R.string.car_unknown),
+                    fontSize = 18.sp,
+                    color = Ink.text,
+                    fontWeight = FontWeight.Medium,
+                )
+                val details = listOfNotNull(
+                    car?.engine,
+                    car?.fuel,
+                    car?.country,
+                ).joinToString(" • ")
+                if (details.isNotEmpty()) {
+                    Text(details, fontSize = 13.sp, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
+                }
+                car?.let {
+                    Text(it.vin, fontSize = 12.sp, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
+                    if (!it.online) {
+                        Text(
+                            stringResource(R.string.car_model_offline),
+                            fontSize = 12.sp,
+                            color = Ink.muted,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
+                protocol?.let {
+                    Text(
+                        stringResource(R.string.car_protocol, it),
+                        fontSize = 12.sp,
+                        color = Ink.muted,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                supportedCount?.let {
+                    Text(
+                        stringResource(R.string.car_supported, it) +
+                            if (hiddenCount > 0) " " + stringResource(R.string.car_hidden, hiddenCount) else "",
+                        fontSize = 12.sp,
+                        color = Ink.muted,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SectionTitle(stringResource(R.string.status_section_main), Modifier.weight(1f))
             TextButton(onClick = onCustomize) {
@@ -119,51 +205,60 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
             }
         }
 
-        fun valueOf(p: Pid): Float? = if (p == Pid.SPEED) speedOf(live[p], mph) else live[p]
-        fun unitOf(p: Pid): String = if (p == Pid.SPEED) speedUnit else p.unit
+        fun valueOf(p: Pid): Float? = displayValue(p, live[p], prefs)
+        fun unitOf(p: Pid): String = displayUnit(p, prefs)
 
-        var i = 0
-        while (i < items.size) {
-            val item = items[i]
-            if (item.kind == WidgetKind.GAUGE) {
-                val range = DashLayout.gaugeRange(item.pid, mph)
-                if (range != null) {
+        // العدادات الكبيرة: عدادان جنباً إلى جنب بنفس الحجم
+        val gauges = items.filter { it.kind == WidgetKind.GAUGE && DashLayout.gaugeRange(it.pid, prefs) != null }
+        gauges.chunked(2).forEach { row ->
+            Row(
+                Modifier.padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                row.forEach { item ->
+                    // المدى يتبع القراءة في النطاقات التلقائية (ضغط قضيب الوقود)
+                    val range = DashLayout.liveRange(item.pid, live[item.pid], prefs)!!
                     ArcGauge(
                         value = valueOf(item.pid),
                         min = range.first,
                         max = range.second,
-                        label = item.pid.label,
+                        label = stringResource(item.pid.labelRes),
                         unit = unitOf(item.pid),
                         digits = item.pid.digits,
+                        level = levelOf(item.pid, live[item.pid], thresholds),
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                i++
-            } else {
-                val next = items.getOrNull(i + 1)?.takeIf { it.kind == WidgetKind.TILE }
+                if (row.size == 1) Box(Modifier.weight(1f))
+            }
+        }
+
+        // بقية القراءات: مجمّعة حسب النوع (المحرك، الوقود، الكهرباء...) بعنوان لكل مجموعة
+        val tiles = items.filter { it !in gauges }
+        Group.entries.forEach { group ->
+            val inGroup = tiles.filter { it.pid.group == group }
+            if (inGroup.isEmpty()) return@forEach
+            SectionTitle(stringResource(group.labelRes))
+            inGroup.chunked(2).forEach { row ->
                 Row(
                     Modifier.padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    ParamTile(
-                        value = valueOf(item.pid),
-                        label = item.pid.label,
-                        unit = unitOf(item.pid),
-                        digits = item.pid.digits,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (next != null) {
+                    row.forEach { item ->
+                        val range = DashLayout.liveRange(item.pid, live[item.pid], prefs)
+                        val v = valueOf(item.pid)
                         ParamTile(
-                            value = valueOf(next.pid),
-                            label = next.pid.label,
-                            unit = unitOf(next.pid),
-                            digits = next.pid.digits,
+                            value = v,
+                            label = stringResource(item.pid.labelRes),
+                            unit = unitOf(item.pid),
+                            digits = item.pid.digits,
+                            fraction = if (v != null && range != null) (v - range.first) / (range.second - range.first) else null,
+                            level = levelOf(item.pid, live[item.pid], thresholds),
                             modifier = Modifier.weight(1f),
                         )
-                    } else {
-                        Box(Modifier.weight(1f))
                     }
+                    if (row.size == 1) Box(Modifier.weight(1f))
                 }
-                i += if (next != null) 2 else 1
             }
         }
 
@@ -267,7 +362,7 @@ private fun DashEditor(vm: ObdViewModel, onDone: () -> Unit) {
                     }
 
                     Column(Modifier.weight(1f)) {
-                        Text(item.pid.label, fontSize = 17.sp, color = Ink.text)
+                        Text(stringResource(item.pid.labelRes), fontSize = 17.sp, color = Ink.text)
                         Text(
                             stringResource(if (item.kind == WidgetKind.GAUGE) R.string.dash_gauge else R.string.dash_tile),
                             fontSize = 13.sp,
@@ -275,7 +370,7 @@ private fun DashEditor(vm: ObdViewModel, onDone: () -> Unit) {
                         )
                     }
 
-                    val canGauge = DashLayout.gaugeRange(item.pid, false) != null
+                    val canGauge = DashLayout.gaugeRange(item.pid) != null
                     if (canGauge) {
                         TextButton(onClick = {
                             val k = if (item.kind == WidgetKind.GAUGE) WidgetKind.TILE else WidgetKind.GAUGE
@@ -305,8 +400,8 @@ private fun DashEditor(vm: ObdViewModel, onDone: () -> Unit) {
             SectionTitle(stringResource(R.string.dash_add_title))
             remaining.forEach { p ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.label, fontSize = 16.sp, color = Ink.text, modifier = Modifier.weight(1f))
-                    if (DashLayout.gaugeRange(p, false) != null) {
+                    Text(stringResource(p.labelRes), fontSize = 16.sp, color = Ink.text, modifier = Modifier.weight(1f))
+                    if (DashLayout.gaugeRange(p) != null) {
                         OutlinedButton(onClick = { vm.setDash(work + DashItem(p, WidgetKind.GAUGE)) }) {
                             Text(stringResource(R.string.dash_gauge), fontSize = 14.sp)
                         }

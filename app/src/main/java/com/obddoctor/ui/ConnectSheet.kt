@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,8 +56,42 @@ fun ConnectSheet(vm: ObdViewModel, onDismiss: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
 
+    val bleDevices by vm.bleDevices.collectAsStateWithLifecycle()
+    val bleScanning by vm.bleScanning.collectAsStateWithLifecycle()
+
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         vm.loadPaired()
+    }
+
+    // إذن البحث عن الأجهزة اللاسلكية: BLUETOOTH_SCAN من أندرويد 12،
+    // وبلوتوث كلاسيكي (بدون إذن بحث) على الأقدم، حيث يلزم إذن الموقع لمسح BLE.
+    val blePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        // كل الأذونات المطلوبة لازمة: مسح بلا اتصال (أو العكس) يبدأ ثم يفشل بصمت
+        if (granted.isNotEmpty() && granted.values.all { it }) vm.startBleScan()
+    }
+
+    fun requestBleScan() {
+        val needed = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed += Manifest.permission.BLUETOOTH_SCAN
+            }
+            // الربط بجهاز BLE يحتاج إذن الاتصال أيضاً، فنطلبه مع إذن المسح
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed += Manifest.permission.BLUETOOTH_CONNECT
+            }
+        } else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed += Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        if (needed.isEmpty()) vm.startBleScan() else blePermission.launch(needed.toTypedArray())
     }
 
     LaunchedEffect(Unit) {
@@ -91,7 +127,9 @@ fun ConnectSheet(vm: ObdViewModel, onDismiss: () -> Unit) {
                 fontWeight = FontWeight.Medium,
             )
             Row(
-                Modifier.padding(top = 8.dp, bottom = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Dot(
@@ -112,7 +150,21 @@ fun ConnectSheet(vm: ObdViewModel, onDismiss: () -> Unit) {
                     },
                     fontSize = 13.sp,
                     color = Ink.muted,
+                    modifier = Modifier.weight(1f),
                 )
+                // أثناء الاتصال لا ينتظر المستخدم شيئاً: زر إلغاء واضح يوقف المحاولة فوراً
+                if (conn is Conn.Connecting) {
+                    TextButton(
+                        onClick = { vm.cancelConnect() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.conn_cancel_connect),
+                            fontSize = 13.sp,
+                            color = Ink.bad,
+                        )
+                    }
+                }
             }
 
             // ---------- بلوتوث ----------
@@ -174,6 +226,77 @@ fun ConnectSheet(vm: ObdViewModel, onDismiss: () -> Unit) {
                 }
             }
 
+            // ---------- بلوتوث LE (أجهزة ELM327 اللاسلكية الحديثة) ----------
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_bluetooth),
+                    contentDescription = null,
+                    tint = Ink.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.conn_ble),
+                    fontSize = 15.sp,
+                    color = Ink.text,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { if (bleScanning) vm.stopBleScan() else requestBleScan() }) {
+                    Text(
+                        stringResource(
+                            if (bleScanning) R.string.conn_ble_stop else R.string.conn_ble_scan,
+                        ),
+                        fontSize = 13.sp,
+                        color = Ink.accent,
+                    )
+                }
+            }
+            if (bleScanning && bleDevices.isEmpty()) {
+                Text(
+                    stringResource(R.string.conn_ble_scanning),
+                    fontSize = 12.sp,
+                    color = Ink.muted,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            } else if (!bleScanning && bleDevices.isEmpty()) {
+                Text(
+                    stringResource(R.string.conn_ble_none),
+                    fontSize = 12.sp,
+                    color = Ink.muted,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            } else {
+                bleDevices.forEach { d ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = conn !is Conn.Connecting) { vm.connectBle(d) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(d.name, fontSize = 15.sp, color = Ink.text)
+                            Text(
+                                d.address + " - " + d.rssi + " dBm",
+                                fontFamily = Mono,
+                                fontSize = 11.sp,
+                                color = Ink.muted,
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.conn_connect),
+                            fontSize = 13.sp,
+                            color = Ink.accent,
+                        )
+                    }
+                }
+            }
+
             // ---------- واي فاي ----------
             Row(
                 Modifier
@@ -204,6 +327,7 @@ fun ConnectSheet(vm: ObdViewModel, onDismiss: () -> Unit) {
                     onValueChange = { vm.setWifiHost(it) },
                     label = { Text(stringResource(R.string.conn_host), fontSize = 12.sp) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Ink.text,

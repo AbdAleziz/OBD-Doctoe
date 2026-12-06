@@ -19,3 +19,53 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## شروط إضافية لحماية حقوق النشر (Additional Terms for Copyright Protection)
+
+تُلحق هذه الشروط برخصة MIT أعلاه ولا تُلغي أي بند منها. **نص رخصة MIT
+أعلاه يبقى كما هو وسارياً كما كُتب**، وتقتصر هذه الشروط الإضافية على حماية
+حق النسبة وحقوق النشر. وفي حال التعارض يُحكَم برخصة MIT في السماح، وبهذه
+الشروط في حفظ النسبة.
+
+**1. عدم حذف النسبة.** لا يجوز لأي شخص حذف اسم صاحب حقوق النشر
+(`عبدالعزيز` / `AbdAleziz`) أو إشعار حقوق الطبع (`© 2026`) من أي نسخة
+من هذا المشروع أو من أي جزء مهم منه، سواء في الشيفرة أو في ملف `LICENSE` أو
+في ملفات الموارد (`strings.xml`) أو في واجهة التطبيق أو في `README.md`.
+
+**2. عدم التعديل.** لا يجوز تعديل نص إشعار حقوق الطبع ولا اسم صاحب الحقوق
+ولا تاريخه ولا اسم الرخصة، ولا حذف أي جزء من هذه الشروط الإضافية.
+
+**3. عدم التمويه.** لا يجوز تسليم نسخة معدَّلة على أنها النسخة الأصلية، ولا
+نشر هذا المشروع باسم «OBD Doctor» الأصلي مع حذف نسبته.
+
+**4. الذكاء الاصطناعي ليس عذراً.** إن كان المشروع أو أي جزء منه مولَّداً أو
+مُساعداً بأدوات الذكاء الاصطناعي أو مُحرَّراً بها، فذلك لا يُجيز حذف النسبة
+ولا يُبطل هذه الشروط.
+
+**5. الملفات الإلزامية.** يجب أن تبقى الملفات `LICENSE` و`RULES.md` مرفقة
+بكل نسخة منشورة أو موزَّعة.
+
+**6. المساهمات.** كل مساهمة تُقدَّم هنا تُقدَّم تحت رخصة MIT وبنفس شروط حفظ
+النسبة، ويُعتبر إرسالها موافقةً صريحةً على ذلك.
+
+**7. إشعارات الأطراف الثالثة.** يجب الإبقاء على إشعارات المصادر الخارجية
+المذكورة في `README.md` وفي `obd/DtcDb.kt`؛ فهي لأصحابها ولا تسقط
+بالمشروع.
+
+**8. الإنفاذ.** تُفرض هذه الشروط آلياً في التكامل المستمر عبر
+`.github/workflows/attribution-guard.yml`، ويفشل أي بناء أو دمج يخلّفها.
+
+التفاصيل الكاملة والشروط الصارمة في [`RULES.md`](RULES.md).
+
+### English summary
+
+The MIT license above remains in force and unmodified. These additional terms
+concern attribution only: the copyright holder's name (`AbdAleziz` /
+`عبدالعزيز`), the copyright notice (`© 2026`), the `LICENSE` and
+`RULES.md` files, and third-party attribution notices must be preserved
+unaltered in every copy or substantial portion. Claiming that the software was
+AI-generated is not grounds for removing attribution. Full rules:
+[`RULES.md`](RULES.md).
+

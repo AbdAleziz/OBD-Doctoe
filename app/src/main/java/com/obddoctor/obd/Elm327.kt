@@ -1,5 +1,7 @@
 package com.obddoctor.obd
 
+import androidx.annotation.StringRes
+import com.obddoctor.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -27,8 +29,22 @@ class Elm327(
     private val onClose: () -> Unit,
     /** بروتوكول نجح في اتصال سابق بهذا الجهاز (رقم 1..C): يتخطى البحث التلقائي البطيء. */
     private val preferredProtocol: String? = null,
+    /**
+     * عدد المهل المتتالية (انتهت المهلة دون محفّز '>') التي نعتبر بعدها الجهاز مفقوداً. الجهاز السليم
+     * ينهي كل رد بـ '>' حتى عند الفشل (NO DATA / UNABLE TO CONNECT)، فالصمت المتكرر يعني أن الوصلة
+     * عالقة بلا استثناء (بلوتوث بعيد، واي فاي بلا إنترنت...) وليس أن السيارة لا تجيب.
+     */
+    private val maxConsecutiveTimeouts: Int = DEFAULT_MAX_CONSECUTIVE_TIMEOUTS,
+    /**
+     * هل ينهي الجهاز كل رد بالمحفّز '>'؟ أغلب أجهزة BLE لا تفعل، فننهي الرد عند سكون
+     * البيانات بدل انتظار المهلة كلها؛ لولا ذلك لانتهت كل مهلة بلا فائدة.
+     */
+    private val expectPrompt: Boolean = true,
 ) {
     private val lock = Mutex()
+
+    /** عدد المهل المتتالية الحالي؛ يُصفَّر بأول رد كامل. للقراءة فقط (يُعدَّل داخل القفل). */
+    @Volatile var consecutiveTimeouts: Int = 0; private set
 
     /**
      * عدّاد الردود: إضافة رقم "1" بعد طلب الوضع 01 (مثل 010C1) تقول للجهاز أن ينتظر رداً واحداً فقط
@@ -39,6 +55,22 @@ class Elm327(
     private fun pidCmd(cmd: String) = if (fastCount) cmd + "1" else cmd
 
     var protocolLabel: String = ""; private set
+
+    /** اسم البروتوكول المقروء من الجهاز (مثل «CAN 11bit / 500k») للعرض. null إن لم يُعرف بعد. */
+    val protocolName: String?
+        get() = when (protocolDigit()) {
+            '1' -> "SAE J1850 PWM (41.6k)"
+            '2' -> "SAE J1850 VPW (10.4k)"
+            '3' -> "ISO 9141-2"
+            '4' -> "ISO 14230-4 KWP (5 baud)"
+            '5' -> "ISO 14230-4 KWP (fast)"
+            '6' -> "ISO 15765-4 CAN (11 bit, 500k)"
+            '7' -> "ISO 15765-4 CAN (29 bit, 500k)"
+            '8' -> "ISO 15765-4 CAN (11 bit, 250k)"
+            '9' -> "ISO 15765-4 CAN (29 bit, 250k)"
+            'A' -> "SAE J1939 CAN (29 bit, 250k)"
+            else -> null
+        }
 
     /** رقم البروتوكول الحالي (مثل "6") لحفظه وإعادة استخدامه في الاتصال التالي. */
     val protocolCode: String? get() = protocolDigit()?.toString()
@@ -63,6 +95,7 @@ class Elm327(
         val sb = StringBuilder()
         val end = System.currentTimeMillis() + timeoutMs
         var finished = false
+        var lastData = System.currentTimeMillis()
         // الجهاز ينهي كل رد بالمحفّز '>' دائماً. لا نتوقف قبله لأن البحث التلقائي
         // عن البروتوكول يطبع SEARCHING... ثم يسكت عدة ثوانٍ قبل الرد الحقيقي.
         while (!finished && System.currentTimeMillis() < end) {
@@ -70,17 +103,32 @@ class Elm327(
             if (avail > 0) {
                 // قراءة دفعة كاملة بدل بايت بايت (كل read مفرد استدعاء نظام مكلف على البلوتوث)
                 val n = input.read(scratch, 0, minOf(avail, scratch.size))
-                if (n < 0) throw IOException("انقطع الاتصال بالجهاز")
+                if (n < 0) throw IOException(localized("انقطع الاتصال بالجهاز", "Connection to the device was lost"))
                 for (i in 0 until n) {
                     val ch = (scratch[i].toInt() and 0xFF).toChar()
                     if (ch == '>') { finished = true; break }
                     sb.append(ch)
                 }
+                lastData = System.currentTimeMillis()
                 // حد أقصى لحجم الرد: جهاز تالف أو خبيث لا يستهلك ذاكرة التطبيق
-                if (sb.length > MAX_RESPONSE_CHARS) throw IOException("رد الجهاز أكبر من المعقول")
+                if (sb.length > MAX_RESPONSE_CHARS) throw IOException(localized("رد الجهاز أكبر من المعقول", "The device response is unreasonably large"))
             } else {
+                // أجهزة BLE لا ترسل محفّز '>': نعدّ الرد منتهياً بسكون البيانات.
+                // الشرط أن تكون بيانات قد وصلت فعلاً: فإن لم يرد الجهاز شيء ننتظر
+                // المهلة الكاملة فنعرف أنه صامت بدل أن نحكم برد فارغ.
+                if (!expectPrompt && sb.isNotEmpty() &&
+                    System.currentTimeMillis() - lastData >= IDLE_GAP_MS
+                ) {
+                    finished = true
+                }
                 delay(1)
             }
+        }
+        if (finished) {
+            consecutiveTimeouts = 0
+        } else if (++consecutiveTimeouts >= maxConsecutiveTimeouts) {
+            // الجهاز صامت: نرمي استثناء ليتعامل معه المستدعي كانقطاع حقيقي بدل عرض «--» للأبد
+            throw DeviceUnresponsiveException(consecutiveTimeouts)
         }
         sanitize(sb.toString(), cmd).also { lastRaw = it }
     }
@@ -201,9 +249,11 @@ class Elm327(
      * النتيجة بنفس ترتيب الطلب، وكل عنصر مثل [readPidRaw].
      */
     suspend fun readPids(pids: List<Pid>): List<Pair<Pid, Pair<Float?, String>>> {
+        // القياسات المحسوبة داخل التطبيق (مشتقّة) لا تُقرأ من وحدة التحكم أبداً
+        val wanted = pids.filter { !it.derived }
         val out = HashMap<Pid, Pair<Float?, String>>()
         if (batchEnabled && isCan()) {
-            for (chunk in pids.chunked(6)) {
+            for (chunk in wanted.chunked(6)) {
                 if (chunk.size < 2) continue
                 val got = readBatch(chunk)
                 // رد ناقص = الوحدة لا تدمج الردود في رسالة واحدة: بعد 3 مرات متتالية نوقف الدفعي
@@ -211,7 +261,7 @@ class Elm327(
                 out.putAll(got)
             }
         }
-        return pids.map { p -> p to (out[p] ?: readPidRaw(p)) }
+        return wanted.map { p -> p to (out[p] ?: readPidRaw(p)) }
     }
 
     private suspend fun readBatch(chunk: List<Pid>): Map<Pid, Pair<Float?, String>> {
@@ -337,7 +387,7 @@ class Elm327(
     // --------------------------------------------------------------- الفحص
 
     /** حالة مراقب واحد: 0 غير مدعوم، 1 غير جاهز، 2 جاهز. */
-    data class Monitor(val name: String, val status: Int)
+    data class Monitor(@StringRes val nameRes: Int, val status: Int)
 
     data class Status(
         val mil: Boolean,
@@ -349,28 +399,39 @@ class Elm327(
         val monitorsIncomplete get() = supported.any { it.status == 1 }
     }
 
-    /** نوع الاشتعال (ديزل/بنزين) كما أعلنته الوحدة في 0101؛ يلزم لتفسير 0141. */
-    private var diesel = false
+    /**
+     * هل السيارة تعمل بالديزل؟ يُعرف من بت «احتراق بالضغط» في PID 01 (0101)،
+     * ويمكن تأكيده من PID 51 (نوع الوقود). يلزم لحساب استهلاك الوقود وتفسير 0141.
+     */
+    var isDiesel: Boolean = false
+        private set
 
     /** يحوّل بايتات الجاهزية (A..D) إلى قائمة مراقبات. للـ 0141: «مدعوم» تعني «مفعّل في هذه الدورة». */
     private fun parseMonitors(b: List<Int>, diesel: Boolean): List<Monitor> {
-        fun mon(name: String, supported: Boolean, incomplete: Boolean) =
+        fun mon(@StringRes name: Int, supported: Boolean, incomplete: Boolean) =
             Monitor(name, if (!supported) 0 else if (incomplete) 1 else 2)
 
         val monitors = mutableListOf<Monitor>()
         // البايت B: بتات 0..2 مدعوم، بتات 4..6 غير مكتمل (مشتركة بين البنزين والديزل)
-        monitors += mon("كشف الاحتراق العشوائي", (b[1] and 0x01) != 0, (b[1] and 0x10) != 0)
-        monitors += mon("نظام الوقود", (b[1] and 0x02) != 0, (b[1] and 0x20) != 0)
-        monitors += mon("المكوّنات الشاملة", (b[1] and 0x04) != 0, (b[1] and 0x40) != 0)
+        monitors += mon(R.string.mon_oxid, (b[1] and 0x01) != 0, (b[1] and 0x10) != 0)
+        monitors += mon(R.string.mon_fuel_system, (b[1] and 0x02) != 0, (b[1] and 0x20) != 0)
+        monitors += mon(R.string.mon_combined, (b[1] and 0x04) != 0, (b[1] and 0x40) != 0)
 
+        //monitor names differ between gasoline and diesel
         val names = if (diesel) {
-            listOf("محفّز NMHC", "معالجة NOx / SCR", "", "ضغط التيربو", "", "حساس العادم", "فلتر الجسيمات", "EGR / VVT")
+            listOf(
+                R.string.mon_nmhc, R.string.mon_nox_scr, 0, R.string.mon_turbo,
+                0, R.string.mon_exhaust, R.string.mon_dpf, R.string.mon_egr_vnt,
+            )
         } else {
-            listOf("الكتلايزر", "الكتلايزر المسخّن", "نظام تبخير الوقود", "الهواء الثانوي",
-                "مكيف الهواء", "حساس الأوكسجين", "تسخين حساس الأوكسجين", "EGR / VVT")
+            listOf(
+                R.string.mon_catalyst, R.string.mon_catalyst_heated, R.string.mon_evap,
+                R.string.mon_secondary_air, R.string.mon_ac, R.string.mon_o2,
+                R.string.mon_o2_heated, R.string.mon_egr_vnt,
+            )
         }
         for (i in 0 until 8) {
-            if (names[i].isEmpty()) continue
+            if (names[i] == 0) continue
             monitors += mon(names[i], (b[2] and (1 shl i)) != 0, (b[3] and (1 shl i)) != 0)
         }
         return monitors
@@ -380,11 +441,11 @@ class Elm327(
     suspend fun readStatus(): Status? {
         val hex = query("01", "01") ?: return null
         val b = hexBytes(hex, 4) ?: return null
-        diesel = (b[1] and 0x08) != 0
+        isDiesel = (b[1] and 0x08) != 0
         return Status(
             mil = (b[0] and 0x80) != 0,
             dtcCount = b[0] and 0x7F,
-            monitors = parseMonitors(b, diesel),
+            monitors = parseMonitors(b, isDiesel),
         )
     }
 
@@ -392,7 +453,7 @@ class Elm327(
     suspend fun readMonitorsThisCycle(): List<Monitor>? {
         val hex = query("01", "41") ?: return null
         val b = hexBytes(hex, 4) ?: return null
-        return parseMonitors(b, diesel)
+        return parseMonitors(b, isDiesel)
     }
 
     // ------------------------------------------------------- خرائط الدعم (06/08/09)
@@ -462,31 +523,31 @@ class Elm327(
     }
 
     /**
-     * Mode 09 PID 08: عدّادات الأداء أثناء الاستخدام (بنزين). كل عنصر 2 بايت بعد بايت العدد.
-     * يرجع قائمة (اسم, قيمة) أو null إن تعذّرت القراءة.
+     * Mode 09 PID 08: عدّادات الأداء أثناء الاستخدام (بنزين وديزل). كل عنصر 2 بايت بعد بايت العدد.
+     * يرجع قائمة (معرّف نص، قيمة) أو null إن تعذّرت القراءة.
      */
-    suspend fun readPerformanceCounters(): List<Pair<String, Int>>? {
+    suspend fun readPerformanceCounters(): List<Pair<Int, Int>>? {
         val hex = query("09", "08", 4000) ?: return null
         val head = hexBytes(hex, 1) ?: return null
         val names = listOf(
-            "OBDCOND" to "مرات اكتمال ظروف الفحص", "IGNCNTR" to "عدد مرات تشغيل المحرك",
-            "CATCOMP1" to "الكتلايزر 1: اكتمل", "CATCOND1" to "الكتلايزر 1: ظروف الفحص",
-            "CATCOMP2" to "الكتلايزر 2: اكتمل", "CATCOND2" to "الكتلايزر 2: ظروف الفحص",
-            "O2SCOMP1" to "حساس الأوكسجين 1: اكتمل", "O2SCOND1" to "حساس الأوكسجين 1: ظروف الفحص",
-            "O2SCOMP2" to "حساس الأوكسجين 2: اكتمل", "O2SCOND2" to "حساس الأوكسجين 2: ظروف الفحص",
-            "EGRCOMP" to "EGR/VVT: اكتمل", "EGRCOND" to "EGR/VVT: ظروف الفحص",
-            "AIRCOMP" to "الهواء الثانوي: اكتمل", "AIRCOND" to "الهواء الثانوي: ظروف الفحص",
-            "EVAPCOMP" to "تبخير الوقود: اكتمل", "EVAPCOND" to "تبخير الوقود: ظروف الفحص",
-            "SO2SCOMP1" to "تسخين الأوكسجين 1: اكتمل", "SO2SCOND1" to "تسخين الأوكسجين 1: ظروف الفحص",
-            "SO2SCOMP2" to "تسخين الأوكسجين 2: اكتمل", "SO2SCOND2" to "تسخين الأوكسجين 2: ظروف الفحص",
+            R.string.cnt_obdcond, R.string.cnt_igncntr,
+            R.string.cnt_cat1_comp, R.string.cnt_cat1_cond,
+            R.string.cnt_cat2_comp, R.string.cnt_cat2_cond,
+            R.string.cnt_o2s1_comp, R.string.cnt_o2s1_cond,
+            R.string.cnt_o2s2_comp, R.string.cnt_o2s2_cond,
+            R.string.cnt_egr_comp, R.string.cnt_egr_cond,
+            R.string.cnt_air_comp, R.string.cnt_air_cond,
+            R.string.cnt_evap_comp, R.string.cnt_evap_cond,
+            R.string.cnt_so2s1_comp, R.string.cnt_so2s1_cond,
+            R.string.cnt_so2s2_comp, R.string.cnt_so2s2_cond,
         )
         val body = hex.substring(2)
         val count = minOf(head[0], names.size, body.length / 4)
         if (count <= 0) return null
-        val out = ArrayList<Pair<String, Int>>()
+        val out = ArrayList<Pair<Int, Int>>()
         for (i in 0 until count) {
             val b = hexBytes(body.substring(i * 4), 2) ?: break
-            out += names[i].second to ((b[0] shl 8) or b[1])
+            out += names[i] to ((b[0] shl 8) or b[1])
         }
         return out.takeIf { it.isNotEmpty() }
     }
@@ -567,6 +628,17 @@ class Elm327(
 
 private const val HEX_DIGITS = "0123456789ABCDEF"
 private const val MAX_RESPONSE_CHARS = 16_384
+private const val DEFAULT_MAX_CONSECUTIVE_TIMEOUTS = 4
+
+/**
+ * مهلة السكون بين آخر بيانات ورد: بها نُنهي رد أجهزة BLE التي لا ترسل محفّز '>'.
+ * 200ms تكفي ليجتمع رد الجهاز كاملاً، وقصيرة كي لا يتأخر كل أمر كثيراً.
+ */
+private const val IDLE_GAP_MS = 200L
+
+/** الوصلة مفتوحة لكن الجهاز لا يرد: [timeouts] مهلة متتالية بلا أي محفّز '>'. */
+class DeviceUnresponsiveException(val timeouts: Int) :
+    IOException(localized("الجهاز لا يستجيب ($timeouts مهل متتالية)", "The device is not responding ($timeouts consecutive timeouts)"))
 
 /** تحويل كود العطل من صيغة EPA/ISO 15031-6 (كلاوسون). */
 fun decodeDtc(hex4: String): String {

@@ -17,16 +17,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +41,11 @@ import com.obddoctor.Conn
 import com.obddoctor.DiagUi
 import com.obddoctor.ObdViewModel
 import com.obddoctor.R
+import com.obddoctor.obd.UnitPrefs
+import com.obddoctor.report.PdfReport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** صفحات التفاصيل التي تفتحها بطاقات شاشة الفحص. */
 private enum class DiagPage { READINESS, MONITORS, COUNTERS, OPDATA, SERVICE, UNIT }
@@ -80,6 +88,8 @@ fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     val d by vm.diag.collectAsStateWithLifecycle()
     val conn by vm.conn.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf<DiagPage?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // القراءة التلقائية مرتبطة بالاتصال وبتصفير النتائج
     LaunchedEffect(conn, d.done) {
         if (conn is Conn.Connected && !d.done && !d.loading) vm.runDiagnostics()
@@ -88,13 +98,13 @@ fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     val current = page
     BackHandler(current != null) { page = null }
     if (current != null) {
-        DiagDetail(current, d) { page = null }
+        DiagDetail(current, d, vm.settings.collectAsStateWithLifecycle().value.units) { page = null }
         return
     }
 
     val na = stringResource(R.string.diag_na)
     val ok = d.done && !d.error
-    fun ratio(list: List<Pair<String, Int>>?): String =
+    fun ratio(list: List<Pair<Int, Int>>?): String =
         if (!ok || list.isNullOrEmpty()) na else "${list.count { it.second == 2 }} / ${list.count { it.second != 0 }}"
     val ready = stringResource(R.string.diag_ready)
     val sinceReset = ratio(d.readiness).let { if (it == na) it else "$it $ready" }
@@ -168,12 +178,27 @@ fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                 colors = ButtonDefaults.buttonColors(containerColor = Ink.accent, contentColor = Ink.bg),
             ) { Text(stringResource(R.string.diag_run), fontSize = 14.sp) }
         }
+        Spacer(Modifier.height(8.dp))
+        // تقرير PDF: يجهّزه في خيط منفصل (الطباعة لا تعطّل الواجهة)
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    val file = withContext(Dispatchers.IO) {
+                        runCatching { PdfReport.build(context, buildReportData(context, vm)) }.getOrNull()
+                    }
+                    if (file != null) sharePdf(context, file) else
+                        android.widget.Toast.makeText(context, R.string.report_failed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            shape = RoundedCornerShape(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.report_pdf), fontSize = 14.sp, color = Ink.text) }
         Spacer(Modifier.height(28.dp))
     }
 }
 
 @Composable
-private fun DiagDetail(page: DiagPage, d: DiagUi, onBack: () -> Unit) {
+private fun DiagDetail(page: DiagPage, d: DiagUi, prefs: UnitPrefs, onBack: () -> Unit) {
     val title = stringResource(
         when (page) {
             DiagPage.READINESS -> R.string.diag_t_readiness
@@ -209,9 +234,9 @@ private fun DiagDetail(page: DiagPage, d: DiagUi, onBack: () -> Unit) {
             DiagPage.READINESS -> ReadinessDetail(d)
             DiagPage.MONITORS -> MonitorsDetail(d)
             DiagPage.COUNTERS -> CountersDetail(d)
-            DiagPage.OPDATA -> OpDataDetail(d)
+            DiagPage.OPDATA -> OpDataDetail(d, prefs)
             DiagPage.SERVICE -> ServiceDetail(d)
-            DiagPage.UNIT -> UnitDetail(d)
+            DiagPage.UNIT -> UnitDetail(d, prefs)
         }
         Spacer(Modifier.height(28.dp))
     }

@@ -3,6 +3,7 @@ package com.obddoctor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
@@ -21,14 +22,37 @@ import androidx.activity.viewModels
 import com.obddoctor.ui.App
 import com.obddoctor.ui.AppTheme
 import java.io.File
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val vm: ObdViewModel by viewModels()
 
+    /**
+     * تطبيق لغة الواجهة المختارة قبل إنشاء أي واجهة.
+     * نعمل بتغيير الـ Configuration مباشرة بدلاً من الاعتماد على AppCompat،
+     * فيتوفّر مبدّل اللغة على كل إصدارات أندرويد من 26 فما فوق.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        val tag = LocalePrefs.saved(newBase)
+        val locale = if (tag.isNullOrBlank()) Locale.getDefault() else Locale.forLanguageTag(tag)
+        Locale.setDefault(locale)
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     private fun crashFile() = File(filesDir, "last_crash.txt")
+
+    private companion object {
+        @Volatile var crashLoggerInstalled = false
+    }
 
     /** يحفظ سبب أي انهيار في ملف، ليُعرض في التشغيل التالي بدل أن يختفي التطبيق بصمت. */
     private fun installCrashLogger() {
+        // recreate() بعد «إعادة المحاولة» يستدعي onCreate ثانية داخل نفس العملية: نركّب المعالج مرة واحدة فقط
+        if (crashLoggerInstalled) return
+        crashLoggerInstalled = true
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         val file = crashFile()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -87,6 +111,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installCrashLogger()
         super.onCreate(savedInstanceState)
+        // لغة قاعدة الأكواد تتبع لغة الواجهة المختارة (يتحدّث هذا السطر عند تغيير اللغة)
+        com.obddoctor.obd.DtcDb.englishMode = LocalePrefs.isEnglish()
         val report = runCatching { crashFile().takeIf { it.exists() }?.readText() }.getOrNull()
         if (report != null) {
             showCrashScreen(report)
@@ -96,7 +122,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        runCatching { com.obddoctor.obd.DtcDb.init(applicationContext) }
+        // تحميل قاعدة الأعطال وجدول الشركات يتم في الخلفية من ObdViewModel (لا نحجب الخيط الرئيسي)
         setContent { AppTheme { App(vm) } }
         // حماية من التراكب (Tapjacking): تُتجاهل اللمسات إذا كانت نافذة أخرى تغطي التطبيق
         window.decorView.filterTouchesWhenObscured = true

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- اللغات المتاحة في التطبيق: عربية وإنجليزية. يظهر هذا الخيار في
+     إعدادات لغة النظام على أندرويد 13+ تحت «لغات التطبيق». -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="ar" />
+    <locale android:name="en" />
+</locale-config>
