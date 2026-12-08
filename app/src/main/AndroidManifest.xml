@@ -13,10 +13,19 @@
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- إشعارات التذكيرات: يُطلب الإذن عند تفعيل التذكير فقط، لا عند فتح التطبيق -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
+    <!-- أندرويد 11+ يخفي التطبيقات عن التطبيق إلا إذا سُئل عنها صراحةً.
+         نطلب واتساب (العادي وللأعمال) لنشارك تقرير الإصلاح مع الزبون. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
 
     <application
         android:allowBackup="false"

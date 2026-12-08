@@ -88,10 +88,13 @@ fun durationOf(ms: Long): String {
 fun LogScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     var page by rememberSaveable { mutableStateOf("main") }
     var sessionId by rememberSaveable { mutableStateOf("") }
+    var beforeId by rememberSaveable { mutableStateOf("") }
+    var afterId by rememberSaveable { mutableStateOf("") }
     BackHandler2(page != "main") { page = "main" }
     when (page) {
-        "faults" -> FaultLogPage(vm) { page = "main" }
+        "faults" -> FaultLogPage(vm, onRepair = { a, b -> beforeId = a; afterId = b; page = "repair" }) { page = "main" }
         "session" -> SessionPage(vm, sessionId) { page = "main" }
+        "repair" -> RepairReportScreen(vm, beforeId, afterId) { page = "faults" }
         else -> LogMain(
             vm,
             onOpenConnect,
@@ -431,7 +434,7 @@ private fun SessionPage(vm: ObdViewModel, id: String, onBack: () -> Unit) {
 /** سجل الأعطال: لقطات محفوظة + وضع مقارنة (قبل/بعد). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FaultLogPage(vm: ObdViewModel, onBack: () -> Unit) {
+private fun FaultLogPage(vm: ObdViewModel, onRepair: (String, String) -> Unit, onBack: () -> Unit) {
     val log by vm.faultLog.collectAsStateWithLifecycle()
     var compare by rememberSaveable { mutableStateOf(false) }
     var selA by remember { mutableStateOf<FaultSnapshot?>(null) }
@@ -507,6 +510,13 @@ private fun FaultLogPage(vm: ObdViewModel, onBack: () -> Unit) {
         if (compare && a != null && b != null) {
             SectionTitle(stringResource(R.string.log_compare_result))
             DiffCard(a, b)
+            Spacer(Modifier.height(10.dp))
+            // تقرير قبل/بعد: وثيقة تُعطى للزبون إثباتاً بإصلاح العطل
+            OutlinedButton(
+                onClick = { onRepair(a.id, b.id) },
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.rep2_make_report), fontSize = 14.sp, color = Ink.text) }
         }
         Spacer(Modifier.height(24.dp))
     }

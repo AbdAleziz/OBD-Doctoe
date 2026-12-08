@@ -23,6 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -35,8 +38,11 @@ import com.obddoctor.Conn
 import com.obddoctor.ObdViewModel
 import com.obddoctor.PidState
 import com.obddoctor.R
+import com.obddoctor.obd.FuelStatus
 import com.obddoctor.obd.Group
 import com.obddoctor.obd.Pid
+import com.obddoctor.obd.PidKind
+import com.obddoctor.obd.PidSupport
 import com.obddoctor.obd.UnitPrefs
 import java.util.Locale
 
@@ -73,6 +79,14 @@ fun shareSensors(context: Context, text: String?) {
     }
     context.startActivity(Intent.createChooser(send, context.getString(R.string.sensors_share)))
 }
+
+/**
+ * أسماء حساسات الأكسجين الموجودة حسب قناع الوحدة.
+ *
+ * PID 13 قناعه لبنكين (أربعة حساسات في كل بنك)، وPID 1D لأربعة بنوك (حساسان في كل بنك).
+ */
+private fun presenceNames(p: Pid, mask: Int): List<String> =
+    PidSupport.decodeO2Presence(mask, if (p.id == "1D") 4 else 2)
 
 @Composable
 fun SensorsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
@@ -121,58 +135,23 @@ fun SensorsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                 Text(stringResource(R.string.sensors_none_selected), fontSize = 14.sp, color = Ink.muted)
             }
         } else {
-            Card {
-                sel.forEachIndexed { index, p ->
-                    val v = live[p]
-                    val state = avail[p]
-                    val ok = state == PidState.OK
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(p.labelRes), fontSize = 14.sp, color = Ink.text)
-                            Text(
-                                if (p.derived) {
-                                    stringResource(R.string.sensors_computed)
-                                } else {
-                                    "PID " + p.id + (raw[p]?.let { " - " + it } ?: "")
-                                },
-                                fontFamily = Mono,
-                                fontSize = 10.sp,
-                                color = Ink.muted,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                if (v == null) "--" else fmt(p, v, prefs),
-                                fontFamily = Mono,
-                                fontSize = 15.sp,
-                                color = when {
-                                    v == null -> Ink.textDim
-                                    ok -> Ink.accent
-                                    else -> Ink.muted
-                                },
-                            )
-                            Text(
-                                when (state) {
-                                    PidState.OK -> stringResource(R.string.sensors_available)
-                                    PidState.UNSUPPORTED -> stringResource(R.string.sensors_unsupported)
-                                    PidState.INVALID -> stringResource(R.string.sensors_invalid)
-                                    null -> "…"
-                                },
-                                fontSize = 10.sp,
-                                color = when (state) {
-                                    PidState.UNSUPPORTED -> Ink.bad.copy(alpha = 0.75f)
-                                    PidState.INVALID -> Ink.warn
-                                    else -> Ink.muted
-                                },
-                            )
-                        }
+            // مجمّع حسب النظام: عنوان لكل مجموعة وتحتها الحساسات المختارة منها
+            // (مجموعة إضافية = يظهر الحساس في نظامين مثل ضغط المانيفولد: محرك وتيربو)
+            Group.entries.forEach { g ->
+                val items = sel.filter { it.inGroup(g) }
+                if (items.isEmpty()) return@forEach
+                Text(
+                    stringResource(g.labelRes),
+                    fontSize = 14.sp,
+                    color = Ink.accent,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                )
+                Card {
+                    items.forEachIndexed { index, p ->
+                        SensorRow(p, live[p], avail[p], raw[p], prefs)
+                        if (index != items.lastIndex) HorizontalDivider(color = Ink.line)
                     }
-                    if (index != sel.lastIndex) HorizontalDivider(color = Ink.line)
                 }
             }
         }
@@ -180,19 +159,142 @@ fun SensorsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     }
 }
 
-/** نافذة اختيار الحساسات (زر +): علامة صح لكل حساس، والتغيير يُحفظ فورًا. */
+/**
+ * صف قياس واحد: الاسم والقيمة (أو قائمة الحساسات الموجودة) والسداس الخام والحالة.
+ *
+ * الصفوف الخامية (بلا صيغة قياسية منشورة) لا تُعرض لها قيمة ولا صفر: خامها السداسي فقط.
+ */
+@Composable
+private fun SensorRow(
+    p: Pid,
+    value: Float?,
+    state: PidState?,
+    raw: String?,
+    prefs: UnitPrefs,
+) {
+    val ok = state == PidState.OK
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(p.labelRes), fontSize = 14.sp, color = Ink.text)
+            Text(
+                if (p.derived) {
+                    stringResource(R.string.sensors_computed)
+                } else {
+                    "PID " + p.id + (raw?.let { " - " + it } ?: "")
+                },
+                fontFamily = Mono,
+                fontSize = 10.sp,
+                color = Ink.muted,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            if (p.kind == PidKind.PRESENCE && value != null) {
+                // قناع الحضور رقم لا معنى له، فنعرض أسماء الحساسات الموجودة بدله
+                val names = presenceNames(p, value.toInt())
+                Text(
+                    if (names.isEmpty()) stringResource(R.string.sensors_presence_none)
+                    else stringResource(R.string.sensors_presence, names.joinToString(", ")),
+                    fontSize = 12.sp,
+                    color = Ink.accent,
+                )
+            } else if (p.kind == PidKind.STATUS && value != null) {
+                // رمز الحالة (0x03) رقم لا معنى له، فنعرض وصفه
+                Text(
+                    stringResource(FuelStatus.labelRes(value.toInt())),
+                    fontSize = 12.sp,
+                    color = Ink.accent,
+                )
+            } else if (p.kind == PidKind.RAW) {
+                Text(
+                    stringResource(R.string.sensors_raw_only),
+                    fontSize = 12.sp,
+                    color = Ink.warn,
+                )
+            } else {
+                Text(
+                    if (value == null) "--" else fmt(p, value, prefs),
+                    fontFamily = Mono,
+                    fontSize = 15.sp,
+                    color = when {
+                        value == null -> Ink.textDim
+                        ok -> Ink.accent
+                        else -> Ink.muted
+                    },
+                )
+            }
+            val stateText = when (state) {
+                PidState.OK -> stringResource(R.string.sensors_available)
+                PidState.UNSUPPORTED -> stringResource(R.string.sensors_unsupported)
+                PidState.INVALID -> stringResource(R.string.sensors_invalid)
+                PidState.RAW -> stringResource(R.string.sensors_raw_label)
+                null -> "…"
+            }
+            // المدى الطبيعي معروف لهذا الحساس: يُقال صراحةً إن كانت القراءة داخله أم خارجه
+            val outOfRange = value != null && p.isNormal(value) == false
+            val rangeText = if (p.normal != null && value != null) {
+                " · " + if (outOfRange) stringResource(R.string.sensors_out_of_range)
+                else stringResource(R.string.sensors_in_range)
+            } else ""
+            // قراءة غير موثّقة (تجريبية): تُوسم صراحةً ولا يُعتمد عليها في أي حكم
+            val experimentalText = if (!p.verified) " · " + stringResource(R.string.pid_experimental) else ""
+            Text(
+                stateText + rangeText + experimentalText,
+                fontSize = 10.sp,
+                color = when {
+                    state == PidState.UNSUPPORTED -> Ink.bad.copy(alpha = 0.75f)
+                    state == PidState.INVALID -> Ink.warn
+                    outOfRange -> Ink.warn
+                    else -> Ink.muted
+                },
+            )
+        }
+    }
+}
+
+/**
+ * نافذة اختيار الحساسات (زر +): علامة صح لكل حساس، والتغيير يُحفظ فوراً.
+ *
+ * افتراضياً لا يظهر إلا ما تعلمه من السيارة أنها تدعمه فعلاً (من خرائط الدعم)،
+ * فيختار الميكانيكي ما ينفع سيارته لا ما لا تنفعها. الحساسات غير المدعومة
+ * تبقى قابلة للإظهار بزر واحد لمن يريد قراءتها يدوياً.
+ */
 @Composable
 fun SensorPickerDialog(vm: ObdViewModel, onDismiss: () -> Unit) {
     val sel by vm.sensorSel.collectAsStateWithLifecycle()
     val avail by vm.available.collectAsStateWithLifecycle()
+    var showAll by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Ink.surface,
         title = { Text(stringResource(R.string.sensors_add_title), color = Ink.text, fontSize = 20.sp) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { showAll = !showAll },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = showAll,
+                        onCheckedChange = { showAll = it },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = Ink.accent,
+                            checkmarkColor = Ink.bg,
+                            uncheckedColor = Ink.muted,
+                        ),
+                    )
+                    Text(stringResource(R.string.sensors_show_unsupported), fontSize = 14.sp, color = Ink.text)
+                }
                 Group.entries.forEach { g ->
-                    val items = Pid.entries.filter { it.group == g }
+                    val items = Pid.entries.filter {
+                        it.inGroup(g) && (showAll || avail[it] != PidState.UNSUPPORTED)
+                    }
                     if (items.isEmpty()) return@forEach
                     Text(
                         stringResource(g.labelRes),
@@ -219,6 +321,16 @@ fun SensorPickerDialog(vm: ObdViewModel, onDismiss: () -> Unit) {
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(stringResource(p.labelRes), fontSize = 15.sp, color = Ink.text)
+                                if (p.kind == PidKind.RAW) {
+                                    Text(stringResource(R.string.sensors_raw_only), fontSize = 11.sp, color = Ink.warn)
+                                }
+                                if (!p.verified) {
+                                    Text(
+                                        stringResource(R.string.sensors_experimental_note),
+                                        fontSize = 11.sp,
+                                        color = Ink.warn.copy(alpha = 0.85f),
+                                    )
+                                }
                                 if (avail[p] == PidState.UNSUPPORTED) {
                                     Text(
                                         stringResource(R.string.sensors_unsupported),

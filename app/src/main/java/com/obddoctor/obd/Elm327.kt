@@ -229,12 +229,34 @@ class Elm327(
         return extractPayload(r, mode, pid)
     }
 
+    /**
+     * يقرأ رد PID كاملاً ويعيد حمولته السداسية (من أول بايت للبيانات) مع السداس الخام للرد كله.
+     *
+     * الرد قد يحمل عدة قياسات (0x24 مثلاً: لامدا ثم جهد)، فالفكّ يترك للصفوف نفسها.
+     */
+    private suspend fun readPidPayload(p: Pid): Pair<String, String> {
+        val raw = send(pidCmd("01" + p.id), 1500)
+        if (isFailure(raw)) return "" to ""
+        val hex = extractPayload(raw, "01", p.id) ?: return "" to hexOf(raw)
+        return hex to hexOf(raw)
+    }
+
     /** يقرأ الحساس ويعيد القيمة (أو null إن لم تصح) مع السداس العشري الخام للتأكد من الدقة. */
     suspend fun readPidRaw(p: Pid): Pair<Float?, String> {
-        val raw = send(pidCmd("01" + p.id), 1500)
-        if (isFailure(raw)) return null to ""
-        val hex = extractPayload(raw, "01", p.id) ?: return null to hexOf(raw)
-        return decode(p, hex) to hexOf(raw)
+        val (payload, hex) = readPidPayload(p)
+        if (payload.isEmpty()) return null to hex
+        return decodeRow(p, payload) to hex
+    }
+
+    /**
+     * يقطع بايتات هذا الصف من حمولة الـ PID ويفكّها.
+     *
+     * يقرأ ما يحتاجه الصف فقط (offset + bytes) فلا يُرفض صفٌّ كاملٌ لأن بايتات صفٍّ آخر ناقصة،
+     * ويرجع null إن كانت بيانات الصف ناقصة أو خارج المدى.
+     */
+    private fun decodeRow(p: Pid, payloadHex: String): Float? {
+        val data = hexBytes(payloadHex, p.offset + p.bytes) ?: return null
+        return p.decode(data)
     }
 
     // ----------------------------------------------------- قراءة دفعية (CAN فقط)
@@ -252,51 +274,57 @@ class Elm327(
         // القياسات المحسوبة داخل التطبيق (مشتقّة) لا تُقرأ من وحدة التحكم أبداً
         val wanted = pids.filter { !it.derived }
         val out = HashMap<Pid, Pair<Float?, String>>()
+        // عدة صفوف قد تشترك في PID واحد (0x24 مثلاً: لامدا + جهد)، فنجمّعها:
+        // كل PID يُطلب مرة واحدة، وتُقطّع صفوفه من الرد نفسه
+        val groups = LinkedHashMap<String, MutableList<Pid>>()
+        for (p in wanted) groups.getOrPut(p.id) { ArrayList(1) }.add(p)
         if (batchEnabled && isCan()) {
-            for (chunk in wanted.chunked(6)) {
+            for (chunk in groups.entries.chunked(6)) {
                 if (chunk.size < 2) continue
                 val got = readBatch(chunk)
                 // رد ناقص = الوحدة لا تدمج الردود في رسالة واحدة: بعد 3 مرات متتالية نوقف الدفعي
-                if (got.size < chunk.size) { if (++batchFails >= 3) batchEnabled = false } else batchFails = 0
+                val expected = chunk.sumOf { it.value.size }
+                if (got.size < expected) { if (++batchFails >= 3) batchEnabled = false } else batchFails = 0
                 out.putAll(got)
+            }
+        }
+        // ما لم يرد في الرد الدفعي: نقرأه منفرداً — مرة واحدة لكل PID لا لكل صف
+        for ((_, rows) in groups) {
+            val missing = rows.filter { !out.containsKey(it) }
+            if (missing.isEmpty()) continue
+            val (payload, hex) = readPidPayload(rows.first())
+            for (row in missing) {
+                out[row] = (if (payload.isEmpty()) null else decodeRow(row, payload)) to hex
             }
         }
         return wanted.map { p -> p to (out[p] ?: readPidRaw(p)) }
     }
 
-    private suspend fun readBatch(chunk: List<Pid>): Map<Pid, Pair<Float?, String>> {
-        val raw = send(pidCmd("01" + chunk.joinToString("") { it.id }), 2000)
+    private suspend fun readBatch(chunk: List<Map.Entry<String, MutableList<Pid>>>): Map<Pid, Pair<Float?, String>> {
+        val raw = send(pidCmd("01" + chunk.joinToString("") { it.key }), 2000)
         if (isFailure(raw)) return emptyMap()
-        val byId = chunk.associateBy { it.id }
         val out = HashMap<Pid, Pair<Float?, String>>()
         for (m in parseMessages(raw)) {
             if (!m.startsWith("41")) continue
             var pos = 2
             while (pos + 2 <= m.length) {
-                // نمشي على الرد: معرّف ثم بايتاته حسب جدول الحساسات؛ معرّف غير متوقع = نتوقف ولا نخمّن
-                val p = byId[m.substring(pos, pos + 2)] ?: break
-                val end = pos + 2 + p.bytes * 2
+                // نمشي على الرد: معرّف PID ثم بايتاته؛ معرّف غير متوقع = نتوقف ولا نخمّن
+                val id = m.substring(pos, pos + 2)
+                val rows = chunk.firstOrNull { it.key == id }?.value ?: break
+                val end = pos + 2 + rows.maxOf { it.pidBytes } * 2
                 if (end > m.length) break
                 val data = m.substring(pos + 2, end)
                 if (!data.all { it in HEX_DIGITS }) break
-                out[p] = decode(p, data) to ("41" + p.id + data)
+                for (row in rows) {
+                    val v = decodeRow(row, data)
+                    // الصفوف الخامية (بلا صيغة قياسية) لا قيمة لها لكن خامها مفيد للعرض
+                    if (v == null && row.hasValue) continue
+                    out[row] = v to ("41" + id + data)
+                }
                 pos = end
             }
         }
         return out
-    }
-
-    /**
-     * يحوّل البايتات إلى قيمة بعد التحقق من الطول والمعادلة وحدود المعقولية.
-     * أي رد مبتور أو تالف يرجع null بدل رقم خاطئ.
-     */
-    private fun decode(p: Pid, hex: String): Float? {
-        val bytes = hexBytes(hex, p.bytes) ?: return null
-        val v = try { p.calc(bytes) } catch (e: Exception) { return null }
-        if (v.isNaN() || v.isInfinite()) return null
-        // حدود المعقولية: أي رقم خارجها بيانات تالفة
-        if (v < p.min || v > p.max) return null
-        return v
     }
 
     /** أول [count] بايت من نص سداسي عشري، أو null إن كان قصيراً أو فيه محارف غير سداسية. */
@@ -313,24 +341,20 @@ class Elm327(
 
     // ------------------------------------------------------- الحساسات المدعومة
 
-    /** يقرأ خرائط الدعم (0100, 0120, 0140...) ويرجع معرّفات الحساسات التي تدعمها الوحدة. */
+    /**
+     * يقرأ خرائط الدعم (0100, 0120, 0140...) ويرجع معرّفات الحساسات التي تدعمها الوحدة.
+     *
+     * النطاقات السبعة القياسية (00, 20, 40, 60, 80, A0, C0) تُقرأ بالترتيب، ويتوقف عند
+     * الخريطة التي لا تقول إن نطاقها التالي مدعوم (بيت النطاق التالي = 0).
+     */
     suspend fun readSupportedPids(): Set<String> {
         val out = mutableSetOf<String>()
-        var base = 0x00
-        while (base <= 0xE0) {
+        for (base in PidSupport.RANGES) {
             val idHex = String.format(Locale.US, "%02X", base)
             val hex = query("01", idHex, 3000) ?: break
             val b = hexBytes(hex, 4) ?: break
-            val mask = (b[0].toLong() shl 24) or (b[1].toLong() shl 16) or (b[2].toLong() shl 8) or b[3].toLong()
-            for (i in 0 until 32) {
-                if ((mask and (1L shl (31 - i))) != 0L) {
-                    val pid = base + i + 1
-                    // آخر بت في كل نطاق يعني "النطاق التالي مدعوم" وليس حساساً
-                    if (pid % 0x20 != 0) out += String.format(Locale.US, "%02X", pid)
-                }
-            }
-            if ((mask and 1L) == 0L) break
-            base += 0x20
+            out += PidSupport.parseMask(base, b)
+            if (!PidSupport.hasNextRange(b)) break
         }
         return out
     }
@@ -556,7 +580,50 @@ class Elm327(
     suspend fun readFreezeFrame(pid: Pid): Float? {
         // طلب الوضع 02 يحتاج رقم الإطار بعد المعرّف، والرد يعيده: 42 <PID> 00 <بيانات>
         val hex = query("02", pid.id + "00", 3000) ?: return null
-        return decode(pid, hex)
+        return decodeRow(pid, hex)
+    }
+
+    /**
+     * Mode 02 - خريطة دعم الإطار 00: الحساسات التي تحتفظ الوحدة بقيمها في إطار التجميد.
+     * null إن لم تردّ الوحدة على أول خريطة (لا دعم للوضع 02).
+     */
+    suspend fun readFreezeSupported(): Set<String>? {
+        val out = mutableSetOf<String>()
+        for (base in PidSupport.RANGES) {
+            val idHex = String.format(Locale.US, "%02X", base)
+            val hex = query("02", idHex + "00", 3000)
+            val b = hex?.let { hexBytes(it, 4) }
+            if (b == null) return if (base == 0) null else out
+            out += PidSupport.parseMask(base, b)
+            if (!PidSupport.hasNextRange(b)) break
+        }
+        return out
+    }
+
+    /**
+     * Mode 02 - إطار التجميد كاملاً: الكود الذي سجّله (PID 02) وقيم الحساسات لحظتها.
+     *
+     * - الوحدة ردّت بكود 0000 ⇒ لا إطار مخزّن: يُرجع إطاراً فارغاً بلا قراءة بقية الحساسات.
+     * - لا ردّ على الكود ولا على خريطة الدعم ⇒ الوضع 02 غير مدعوم: إطار فارغ.
+     * - تُقرأ فقط الحساسات التي تعلن الوحدة دعمها في الإطار (فلا تضيع مهلة على كل حساس غير مدعوم)؛
+     *   وإن لم تُقرأ الخريطة وقرئ الكود جُرّبت كلها.
+     * كل قيمة تمرّ بنفس التحقق (مطابقة الوضع والمعرّف ورقم الإطار والحدود) فلا قيمة بلا تحقق.
+     */
+    suspend fun readFreezeFrameData(): FreezeFrame {
+        val dtcHex = query("02", "0200", 3000)
+            ?.takeIf { it.length >= 4 }
+            ?.substring(0, 4)
+            ?.uppercase(Locale.US)
+            ?.takeIf { h -> h.all { it in HEX_DIGITS } }
+        if (dtcHex == "0000") return FreezeFrame()
+        val supported = readFreezeSupported()
+        if (dtcHex == null && supported == null) return FreezeFrame()
+        val values = LinkedHashMap<Pid, Float>()
+        for (p in FreezeFrame.PIDS) {
+            if (supported != null && p.id !in supported) continue
+            readFreezeFrame(p)?.let { values[p] = it }
+        }
+        return FreezeFrame(dtc = dtcHex?.let { decodeDtc(it) }, values = values)
     }
 
     /** Mode 09 PID 02 - رقم الهيكل (17 حرفاً). */

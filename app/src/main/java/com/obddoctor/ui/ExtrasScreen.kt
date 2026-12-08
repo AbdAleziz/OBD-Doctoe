@@ -44,6 +44,7 @@ import com.obddoctor.Conn
 import com.obddoctor.LocalePrefs
 import com.obddoctor.ObdViewModel
 import com.obddoctor.R
+import com.obddoctor.data.BackupReminderState
 import com.obddoctor.obd.Dimension
 import com.obddoctor.obd.Pid
 import com.obddoctor.obd.Thresholds
@@ -171,10 +172,59 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
     val alerts by vm.alerts.collectAsStateWithLifecycle()
     var showVehicles by rememberSaveable { mutableStateOf(false) }
+    var showWorkshop by rememberSaveable { mutableStateOf(false) }
+    var showChecklist by rememberSaveable { mutableStateOf(false) }
+    var showBattery by rememberSaveable { mutableStateOf(false) }
+    var showFuelTrim by rememberSaveable { mutableStateOf(false) }
+    var showBackup by rememberSaveable { mutableStateOf(false) }
+    var showDocuments by rememberSaveable { mutableStateOf(false) }
+    var showReminders by rememberSaveable { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
+    val workshop by vm.workshop.collectAsStateWithLifecycle()
+    val backupReminder by vm.backupReminder.collectAsStateWithLifecycle()
+    val backupLastAt by vm.backupLastAt.collectAsStateWithLifecycle()
+    val car by vm.car.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
+
+    // السيارة المستهدَفة: المتصلة الآن أولاً، ثم أول سيارة مسجّلة
+    val targetVin = car?.vin?.takeIf { it.isNotBlank() }
+        ?: vehicles.firstOrNull()?.vin
+        ?: ""
 
     if (showVehicles) {
         VehicleScreen(vm) { showVehicles = false }
+        return
+    }
+    if (showWorkshop) {
+        WorkshopScreen(vm) { showWorkshop = false }
+        return
+    }
+    if (showChecklist) {
+        ChecklistScreen(vm, targetVin) { showChecklist = false }
+        return
+    }
+    if (showBattery) {
+        BatteryTestScreen(vm, targetVin) { showBattery = false }
+        return
+    }
+    if (showBackup) {
+        BackupScreen(vm) { showBackup = false }
+        return
+    }
+    if (showDocuments) {
+        DocumentsScreen(vm, null) { showDocuments = false }
+        return
+    }
+    if (showReminders) {
+        RemindersScreen(vm, null) { showReminders = false }
+        return
+    }
+    if (showStats) {
+        WorkshopStatsScreen(vm.jobEvents.value, vm.faultLog.value) { showStats = false }
+        return
+    }
+    if (showFuelTrim) {
+        FuelTrimScreen(vm, targetVin) { showFuelTrim = false }
         return
     }
 
@@ -462,6 +512,129 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
             }
         }
 
+        // ------------------------------------------- قائمة الفحص الفني
+        SectionTitle(stringResource(R.string.chk_title))
+        NavCardNew(
+            stringResource(R.string.chk_hint),
+            stringResource(R.string.chk_hint_desc),
+            stringResource(R.string.vehicles_open),
+            enabled = targetVin.isNotBlank(),
+        ) {
+            if (targetVin.isBlank()) {
+                Toast.makeText(ctx, R.string.chk_need_car, Toast.LENGTH_SHORT).show()
+            } else {
+                showChecklist = true
+            }
+        }
+
+        // ----------------------------------------- اختبار البطارية والمولد
+        SectionTitle(stringResource(R.string.bat_title))
+        NavCardNew(
+            stringResource(R.string.bat_hint),
+            stringResource(R.string.bat_hint_desc),
+            stringResource(R.string.vehicles_open),
+            enabled = targetVin.isNotBlank(),
+        ) {
+            if (targetVin.isBlank()) {
+                Toast.makeText(ctx, R.string.bat_need_car, Toast.LENGTH_SHORT).show()
+            } else {
+                showBattery = true
+            }
+        }
+
+        // ----------------------------------------- تحليل تعديل الوقود
+        SectionTitle(stringResource(R.string.ft_title))
+        NavCardNew(
+            stringResource(R.string.ft_hint),
+            stringResource(R.string.ft_hint_desc),
+            stringResource(R.string.vehicles_open),
+            enabled = targetVin.isNotBlank(),
+        ) {
+            if (targetVin.isBlank()) {
+                Toast.makeText(ctx, R.string.ft_need_car, Toast.LENGTH_SHORT).show()
+            } else {
+                showFuelTrim = true
+            }
+        }
+
+        // ------------------------------------------------ التذكيرات
+        SectionTitle(stringResource(R.string.rem_title))
+        NavCardNew(
+            stringResource(R.string.rem_title),
+            stringResource(R.string.rem_nav_desc),
+            stringResource(R.string.vehicles_open),
+        ) { showReminders = true }
+
+        // ------------------------------------------- إحصائيات الورشة
+        SectionTitle(stringResource(R.string.st_title))
+        NavCardNew(
+            stringResource(R.string.st_title),
+            stringResource(R.string.st_nav_desc),
+            stringResource(R.string.vehicles_open),
+        ) { showStats = true }
+
+        // ------------------------------------------- المستندات (عروض وفواتير)
+        SectionTitle(stringResource(R.string.qt_title))
+        NavCardNew(
+            stringResource(R.string.qt_title),
+            stringResource(R.string.qt_nav_desc),
+            stringResource(R.string.vehicles_open),
+        ) { showDocuments = true }
+
+        // --------------------------------------- تذكير النسخة الاحتياطية
+        if (backupReminder.state == BackupReminderState.OVERDUE) {
+            SectionTitle(stringResource(R.string.bkr_title))
+            Card {
+                Text(
+                    stringResource(R.string.bkr_overdue),
+                    fontSize = 15.sp,
+                    color = Ink.warn,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    backupLastAt?.let { stringResource(R.string.bkr_last_backup, stampOf(it)) }
+                        ?: stringResource(R.string.bkr_never),
+                    fontSize = 13.sp,
+                    color = Ink.textDim,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { showBackup = true }) {
+                    Text(stringResource(R.string.bkr_export_now), fontSize = 14.sp, color = Ink.accent)
+                }
+            }
+        }
+
+        // ------------------------------------------------ النسخ الاحتياطي
+        SectionTitle(stringResource(R.string.bk_title))
+        NavCardNew(
+            stringResource(R.string.bk_hint),
+            stringResource(R.string.bk_hint_desc),
+            stringResource(R.string.vehicles_open),
+        ) { showBackup = true }
+
+        SectionTitle(stringResource(R.string.workshop_title))
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        workshop.name.ifBlank { stringResource(R.string.workshop_not_set) },
+                        fontSize = 15.sp,
+                        color = Ink.text,
+                    )
+                    Text(
+                        stringResource(R.string.workshop_card_hint),
+                        fontSize = 12.sp,
+                        color = Ink.muted,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                TextButton(onClick = { showWorkshop = true }) {
+                    Text(stringResource(R.string.vehicles_open), fontSize = 14.sp, color = Ink.accent)
+                }
+            }
+        }
+
         SectionTitle(stringResource(R.string.vehicles_title))
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -544,6 +717,33 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
             )
         }
         Spacer(Modifier.height(28.dp))
+    }
+}
+
+/** بطاقة تنقل: عنوان ووصف قصير وزر فتح. */
+@Composable
+private fun NavCardNew(
+    title: String,
+    desc: String,
+    button: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, color = Ink.text)
+                Text(
+                    desc,
+                    fontSize = 12.sp,
+                    color = Ink.muted,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            TextButton(onClick = onClick, enabled = enabled) {
+                Text(button, fontSize = 14.sp, color = if (enabled) Ink.accent else Ink.muted)
+            }
+        }
     }
 }
 

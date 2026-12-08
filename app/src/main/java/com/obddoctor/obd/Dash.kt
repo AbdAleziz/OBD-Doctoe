@@ -109,7 +109,6 @@ object DashLayout {
             Pid.OIL_TEMP -> 0f to 150f
             Pid.RAIL_PRESSURE -> 0f to RAIL_PRESSURE_STEPS.last()
             Pid.RAIL_PRESSURE_VAC -> 0f to 5_200f
-            Pid.FUEL_TEMP -> 0f to 150f
             Pid.ETHANOL -> 0f to 100f
             else -> null
         } ?: return null

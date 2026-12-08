@@ -55,6 +55,47 @@ class FaultLogStore(private val file: File, private val maxEntries: Int = 400) {
     @Synchronized
     fun clear() = write(JSONArray())
 
+    /**
+     * يستبدل كل اللقطات المحفوظة (استيراد نسخة: «استبدال الكل»).
+     * لا يمرّ بحارس التكرار: الاستيراد يجب أن ينقل الملف كما هو.
+     */
+    @Synchronized
+    fun replaceAll(list: List<FaultSnapshot>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(toJson(it)) }
+        write(arr)
+    }
+
+    /**
+     * يضيف اللقطات التي لا توجد في السجل (استيراد نسخة: «دمج»).
+     * يرجع عدد اللقطات المضافة فعلاً.
+     */
+    @Synchronized
+    fun merge(list: List<FaultSnapshot>): Int {
+        val merged = mergeList(list(), list)
+        val arr = JSONArray()
+        merged.second.forEach { arr.put(toJson(it)) }
+        write(arr)
+        return merged.first
+    }
+
+    /** دمج نقي (بلا كتابة): يضيف اللقطات التي لا وجود لها بالمعرّف نفسه. */
+    fun mergeList(
+        current: List<FaultSnapshot>,
+        incoming: List<FaultSnapshot>,
+    ): Pair<Int, List<FaultSnapshot>> {
+        val all = current.toMutableList()
+        val ids = all.map { it.id }.toHashSet()
+        var added = 0
+        incoming.forEach { s ->
+            if (ids.add(s.id)) {
+                all += s
+                added++
+            }
+        }
+        return added to all
+    }
+
     private fun trim(arr: JSONArray) {
         while (arr.length() > maxEntries) arr.remove(0)
     }
@@ -69,6 +110,23 @@ class FaultLogStore(private val file: File, private val maxEntries: Int = 400) {
             file.parentFile?.mkdirs()
             file.writeText(arr.toString(), Charsets.UTF_8)
         }
+    }
+
+    /** محتوى ملف اللقطات كاملاً: يُستعمل في التصدير وفي الكتابة الذرّية. */
+    fun encodeAll(list: List<FaultSnapshot>): String {
+        val arr = JSONArray()
+        list.forEach { arr.put(toJson(it)) }
+        return arr.toString()
+    }
+
+    /** يفكّ محتوى ملف اللقطات. */
+    fun decodeAll(text: String): List<FaultSnapshot> {
+        val arr = runCatching { JSONArray(text) }.getOrElse { return emptyList() }
+        val out = ArrayList<FaultSnapshot>(arr.length())
+        for (i in 0 until arr.length()) {
+            runCatching { parse(arr.getJSONObject(i)) }.getOrNull()?.let { out += it }
+        }
+        return out
     }
 
     private fun toJson(s: FaultSnapshot): JSONObject {
@@ -90,6 +148,12 @@ class FaultLogStore(private val file: File, private val maxEntries: Int = 400) {
         o.put("codes", codes)
         if (s.distanceSinceClear != null) o.put("dist", s.distanceSinceClear.toDouble())
         if (s.runtimeSinceClear != null) o.put("runtime", s.runtimeSinceClear.toDouble())
+        // القيم الحية: تُكتب بترتيب ثابت حتى يبقى الملف قابلاً للمقارنة بين نسختين
+        if (s.live.isNotEmpty()) {
+            val lv = JSONObject()
+            s.live.toSortedMap().forEach { (k, v) -> lv.put(k, v.toDouble()) }
+            o.put("live", lv)
+        }
         return o
     }
 
@@ -104,6 +168,11 @@ class FaultLogStore(private val file: File, private val maxEntries: Int = 400) {
                 permanent = c.optBoolean("permanent"),
             )
         }
+        // اللقطات القديمة لا تحمل قيماً حية: تبقى فارغة بلا افتراض
+        val live = HashMap<String, Float>()
+        o.optJSONObject("live")?.let { lv ->
+            for (k in lv.keys()) live[k] = lv.optDouble(k, 0.0).toFloat()
+        }
         return FaultSnapshot(
             id = o.optString("id"),
             vin = o.optString("vin"),
@@ -114,6 +183,7 @@ class FaultLogStore(private val file: File, private val maxEntries: Int = 400) {
             codes = codes,
             distanceSinceClear = if (o.has("dist")) o.optDouble("dist").toFloat() else null,
             runtimeSinceClear = if (o.has("runtime")) o.optDouble("runtime").toFloat() else null,
+            live = live,
         )
     }
 

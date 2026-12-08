@@ -234,6 +234,8 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
         }
 
         // بقية القراءات: مجمّعة حسب النوع (المحرك، الوقود، الكهرباء...) بعنوان لكل مجموعة
+        // (بالمجموعة الأساسية فقط: المجموعة الإضافية تخص شاشة الحساسات،
+        //  وتكرار الحساس في لوحة الحالة يربك الفني)
         val tiles = items.filter { it !in gauges }
         Group.entries.forEach { group ->
             val inGroup = tiles.filter { it.pid.group == group }

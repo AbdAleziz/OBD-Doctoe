@@ -239,6 +239,44 @@ class Elm327Test {
         assertNull(res[Pid.OIL_TEMP]!!.first)
     }
 
+    @Test fun `two rows of the same pid are cut from one reply and the pid is requested once`() {
+        // PID 24: البايتان AB نسبة لامدا (0x8000 = 1.0) و CD الجهد (0x8000 = 4.0 V)
+        val (fake, elm) = connected({ pidData["24"] = "80008000" })
+        val res = runBlocking {
+            elm.readPids(listOf(Pid.O2_WIDE_LAMBDA_1, Pid.O2_WIDE_VOLT_1))
+        }.toMap()
+        assertFloat(1f, res[Pid.O2_WIDE_LAMBDA_1]!!.first)
+        assertFloat(4f, res[Pid.O2_WIDE_VOLT_1]!!.first)
+        val requests = fake.log.filter { it.startsWith("01") }
+        assertEquals("the pid must be asked once", 1, requests.size)
+        assertEquals("the request must carry the pid once", 1, requests[0].count { it == '2' })
+    }
+
+    @Test fun `a pid shared by several rows is not repeated in the batch command`() {
+        val (fake, elm) = connected({ pidData["24"] = "80008000" })
+        runBlocking {
+            elm.readPids(listOf(Pid.RPM, Pid.O2_WIDE_LAMBDA_1, Pid.O2_WIDE_VOLT_1))
+        }
+        val batch = fake.log.first { it.startsWith("010C") }
+        assertTrue("the batch must start with the two pids", batch.startsWith("010C24"))
+        assertEquals("the shared pid must not be repeated", 1, Regex("24").findAll(batch).count())
+    }
+
+    @Test fun `fuel system status is read as two bytes one per bank`() {
+        val (fake, elm) = connected({ pidData["03"] = "0201" })
+        val res = runBlocking { elm.readPids(listOf(Pid.FUEL_SYSTEM_1, Pid.FUEL_SYSTEM_2)) }.toMap()
+        assertFloat(2f, res[Pid.FUEL_SYSTEM_1]!!.first)
+        assertFloat(1f, res[Pid.FUEL_SYSTEM_2]!!.first)
+        assertEquals("the pid must be asked once", 1, fake.log.count { it.startsWith("0103") })
+    }
+
+    @Test fun `rows without a published formula keep their raw bytes but no number`() {
+        val (_, elm) = connected({ pidData["69"] = "01020304050607" })
+        val res = runBlocking { elm.readPids(listOf(Pid.EGR_DIESEL)) }.toMap()
+        assertNull("no standard formula means no value", res[Pid.EGR_DIESEL]!!.first)
+        assertTrue("the raw bytes are kept as evidence", res[Pid.EGR_DIESEL]!!.second.isNotEmpty())
+    }
+
     // ================================================================ الدعم
 
     @Test fun `supported PIDs from a raw bitmask`() {

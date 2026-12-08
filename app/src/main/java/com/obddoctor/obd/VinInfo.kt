@@ -100,11 +100,22 @@ object VinDecoder {
             val url = URL("https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${base.vin}?format=json")
             val c = url.openConnection() as HttpURLConnection
             try {
+                c.instanceFollowRedirects = false   // الخدمة ترد مباشرة؛ لا نتبع تحويلاً إلى جهة أخرى
                 c.connectTimeout = 6000
                 c.readTimeout = 8000
                 if (c.responseCode != 200) return@withContext base
-                val body = c.inputStream.bufferedReader().use { it.readText() }
-                if (body.length > 200_000) return@withContext base
+                // قراءة بسقف: لا نحمّل ردّاً ضخماً في الذاكرة ثم نفحص طوله
+                val body = c.inputStream.bufferedReader().use { r ->
+                    val sb = StringBuilder()
+                    val buf = CharArray(4096)
+                    while (true) {
+                        val n = r.read(buf)
+                        if (n < 0) break
+                        sb.append(buf, 0, n)
+                        if (sb.length > 200_000) return@withContext base
+                    }
+                    sb.toString()
+                }
                 val r = JSONObject(body).getJSONArray("Results").getJSONObject(0)
                 fun f(k: String): String? = r.optString(k).trim().takeIf { it.isNotEmpty() && it != "null" }
                 val make = f("Make")?.toTitle() ?: base.make

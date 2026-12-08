@@ -98,7 +98,7 @@ fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
     val current = page
     BackHandler(current != null) { page = null }
     if (current != null) {
-        DiagDetail(current, d, vm.settings.collectAsStateWithLifecycle().value.units) { page = null }
+        DiagDetail(current, d, vm, vm.settings.collectAsStateWithLifecycle().value.units) { page = null }
         return
     }
 
@@ -198,7 +198,7 @@ fun DiagnosticsScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
 }
 
 @Composable
-private fun DiagDetail(page: DiagPage, d: DiagUi, prefs: UnitPrefs, onBack: () -> Unit) {
+private fun DiagDetail(page: DiagPage, d: DiagUi, vm: ObdViewModel, prefs: UnitPrefs, onBack: () -> Unit) {
     val title = stringResource(
         when (page) {
             DiagPage.READINESS -> R.string.diag_t_readiness
@@ -231,7 +231,7 @@ private fun DiagDetail(page: DiagPage, d: DiagUi, prefs: UnitPrefs, onBack: () -
             Text(title, fontSize = 20.sp, color = Ink.accent, fontWeight = FontWeight.Medium)
         }
         when (page) {
-            DiagPage.READINESS -> ReadinessDetail(d)
+            DiagPage.READINESS -> ReadinessDetail(d, vm)
             DiagPage.MONITORS -> MonitorsDetail(d)
             DiagPage.COUNTERS -> CountersDetail(d)
             DiagPage.OPDATA -> OpDataDetail(d, prefs)

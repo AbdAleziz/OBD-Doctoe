@@ -5,6 +5,7 @@ import android.app.Application
 import android.bluetooth.BluetoothManager
 import android.content.res.Configuration
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,10 +17,23 @@ import com.obddoctor.obd.BleScanner
 import com.obddoctor.obd.CarInfo
 import com.obddoctor.obd.Dimension
 import com.obddoctor.obd.FuelCalc
+import com.obddoctor.obd.FuelTrimAnalysis
+import com.obddoctor.obd.FuelTrimConfig
+import com.obddoctor.obd.FuelTrimResult
+import com.obddoctor.obd.FuelTrimVerdict
 import com.obddoctor.obd.FuelType
+import com.obddoctor.obd.LoopState
+import com.obddoctor.obd.Group
 import com.obddoctor.obd.Thresholds
+import com.obddoctor.obd.TrimCauseId
+import com.obddoctor.obd.TrimRun
+import com.obddoctor.obd.TrimSample
+import com.obddoctor.obd.TrimSeverity
+import com.obddoctor.obd.TrimStep
 import com.obddoctor.obd.UnitPrefs
 import com.obddoctor.obd.UnitSet
+import com.obddoctor.reminders.ReminderPrefs
+import com.obddoctor.reminders.ReminderWorker
 import com.obddoctor.obd.DashItem
 import com.obddoctor.obd.DashLayout
 import com.obddoctor.obd.DeviceUnresponsiveException
@@ -28,15 +42,55 @@ import com.obddoctor.obd.Ecu
 import com.obddoctor.obd.Elm327
 import com.obddoctor.obd.Pid
 import com.obddoctor.obd.VinDecoder
+import com.obddoctor.data.BatteryResult
+import com.obddoctor.data.BatteryStore
+import com.obddoctor.data.BackupManager
+import com.obddoctor.data.BackupReminder
+import com.obddoctor.data.BackupReminderState
+import com.obddoctor.data.BackupReminderStatus
+import com.obddoctor.data.BackupProblem
+import com.obddoctor.data.BackupSettings
+import com.obddoctor.data.ChecklistEntry
+import com.obddoctor.data.ChecklistItem
+import com.obddoctor.data.ChecklistRun
+import com.obddoctor.data.ChecklistStore
+import com.obddoctor.data.ChecklistTemplate
 import com.obddoctor.data.FaultCode
 import com.obddoctor.data.FaultLogStore
 import com.obddoctor.data.FaultSnapshot
+import com.obddoctor.data.FuelTrimRecord
+import com.obddoctor.data.FuelTrimStore
+import com.obddoctor.data.DocumentController
+import com.obddoctor.data.Ids
+import com.obddoctor.data.JobEvent
+import com.obddoctor.data.JobEventRecorder
+import com.obddoctor.data.JobEventStore
+import com.obddoctor.data.JobStatus
+import com.obddoctor.data.OdometerPolicy
+import com.obddoctor.data.OdometerReading
+import com.obddoctor.data.Reminder
+import com.obddoctor.data.ReminderController
+import com.obddoctor.data.ReminderEngine
+import com.obddoctor.data.ReminderStatus
+import com.obddoctor.data.ReminderStore
+import com.obddoctor.data.WorkDocStatus
+import com.obddoctor.data.WorkDocType
+import com.obddoctor.data.WorkDocument
+import com.obddoctor.data.WorkDocumentStore
+import com.obddoctor.data.WorkshopLogo
+import com.obddoctor.data.WorkshopProfile
+import com.obddoctor.data.WorkshopStore
 import com.obddoctor.data.LogCsv
 import com.obddoctor.data.LogSample
 import com.obddoctor.data.LogSession
+import com.obddoctor.data.MeasurePhase
 import com.obddoctor.data.SessionRecorder
 import com.obddoctor.data.SessionStore
+import com.obddoctor.data.ImportMode
+import com.obddoctor.data.ImportOutcome
+import com.obddoctor.data.KEY_LIVE_PIDS
 import com.obddoctor.data.SnapshotKind
+import com.obddoctor.data.StoreFiles
 import com.obddoctor.data.VehicleProfile
 import com.obddoctor.data.VehicleStore
 import kotlinx.coroutines.CancellationException
@@ -55,6 +109,8 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.Locale
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.sin
 
@@ -65,8 +121,11 @@ sealed interface Conn {
     data class Failed(val message: String) : Conn
 }
 
-/** حالة حساس واحد: قراءة صالحة، أو غير مدعوم في هذه الوحدة، أو مدعوم لكن آخر ردود غير صالحة. */
-enum class PidState { OK, UNSUPPORTED, INVALID }
+/**
+ * حالة حساس واحد: قراءة صالحة، أو غير مدعوم في هذه الوحدة، أو مدعوم لكن آخر ردود غير صالحة،
+ * أو بيانات خام بلا صيغة قياسية منشورة (لا تُختلق لها قيمة).
+ */
+enum class PidState { OK, UNSUPPORTED, INVALID, RAW }
 
 data class Paired(val name: String, val address: String)
 data class Fault(val code: String, val pending: Boolean)
@@ -104,6 +163,8 @@ data class DiagUi(
     /** معرّفات نصوص المراقبات (من الموارد) مع حالة كل منها. */
     val readiness: List<Pair<Int, Int>> = emptyList(),
     val freeze: Map<Pid, Float> = emptyMap(),
+    /** الكود الذي سجّل إطار التجميد (مثل P0171)؛ null إن لم يُقرأ أو لا إطار. */
+    val freezeDtc: String? = null,
     val voltage: Float? = null,
     val vin: String? = null,
     /** جاهزية دورة القيادة الحالية (0141)؛ null = غير متاح. */
@@ -130,6 +191,55 @@ data class Settings(
     val alertVibrate: Boolean = true,
     val wifiHost: String = "192.168.0.10",
     val wifiPort: String = "35000",
+)
+
+/** مرحلة قياس تحليل تعديل الوقود. */
+enum class FuelTrimStage { IDLE, RECORDING, RESULT, ERROR }
+
+/**
+ * حالة شاشة تحليل تعديل الوقود.
+ *
+ * القياس على خطوتين (تباطؤ تسخين ثم سرعة ثابتة) وتُجمع في [FuelTrimResult]
+ * الذي يحسبه [com.obddoctor.obd.FuelTrimAnalysis] (منطق خالص بلا أندرويد).
+ */
+data class FuelTrimUi(
+    val stage: FuelTrimStage = FuelTrimStage.IDLE,
+    /** الخطوة الجارية (أو آخر خطوة أُنهيت). */
+    val step: TrimStep = TrimStep.IDLE,
+    /** الزمن المنقضي في الخطوة الحالية (مللي ثانية). */
+    val elapsedMs: Long = 0L,
+    /** عدد العينات الصالحة في الخطوة. */
+    val samples: Int = 0,
+    /** عدد العينات المهملة (دورات خارج النطاق المطلوب). */
+    val discarded: Int = 0,
+    /** دورات المحرك الآن. */
+    val rpm: Float? = null,
+    /** حرارة ماء التبريد الآن (°C). */
+    val coolantC: Float? = null,
+    /** التعديل القصير (البنك الأول) الآن. */
+    val stft: Float? = null,
+    /** التعديل الطويل (البنك الأول) الآن. */
+    val ltft: Float? = null,
+    /** التعديل القصير (البنك الثاني) الآن. */
+    val stftBank2: Float? = null,
+    /** التعديل الطويل (البنك الثاني) الآن. */
+    val ltftBank2: Float? = null,
+    /** حالة الحلقة المغلقة كما قرئت في آخر عيّنة. */
+    val loopState: LoopState = LoopState.UNKNOWN,
+    /** تحذير معروض للمستخدم (معرّف مورد) أو null. */
+    val warningRes: Int? = null,
+    /** خطأ معروض للمستخدم (معرّف مورد) أو null. */
+    val errorRes: Int? = null,
+    /** السيارة ديزل؟ (التحليل لا ينطبق عليها). */
+    val diesel: Boolean = false,
+    /** هل تدعم السيارة تعديل الوقود أصلاً؟ */
+    val trimSupported: Boolean = true,
+    /** نتيجة التحليل النهائية. */
+    val result: FuelTrimResult? = null,
+    /** عينات الخطوة الجارية (للرسم أثناء القياس). */
+    val stepSamples: List<TrimSample> = emptyList(),
+    /** عينات الخطوتين معاً (للرسم بعد انتهاء القياس). */
+    val allSamples: List<TrimSample> = emptyList(),
 )
 
 class ObdViewModel(app: Application) : AndroidViewModel(app) {
@@ -229,10 +339,59 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------- التسجيل وسجل الأعطال وملفات السيارات
 
-    private val sessionStore: SessionStore by lazy { SessionStore(File(getApplication<Application>().filesDir, "sessions")) }
-    private val faultLogStore: FaultLogStore by lazy { FaultLogStore(File(getApplication<Application>().filesDir, "faults.json")) }
-    private val vehicleStore: VehicleStore by lazy { VehicleStore(File(getApplication<Application>().filesDir, "vehicles.json")) }
+    /** جذر بيانات التطبيق: كل الملفات مشتقّة منه ([StoreFiles]) فلا تتناثر المسارات. */
+    private val dataRoot: File by lazy { getApplication<Application>().filesDir }
+
+    private val sessionStore: SessionStore by lazy { SessionStore(StoreFiles.sessions(dataRoot)) }
+    private val faultLogStore: FaultLogStore by lazy { FaultLogStore(StoreFiles.faults(dataRoot)) }
+    private val vehicleStore: VehicleStore by lazy { VehicleStore(StoreFiles.vehicles(dataRoot)) }
     private val recorder: SessionRecorder by lazy { SessionRecorder(sessionStore) }
+    private val workshopStore: WorkshopStore by lazy { WorkshopStore(StoreFiles.workshop(dataRoot)) }
+    private val logoFile: File by lazy { StoreFiles.logo(dataRoot) }
+
+    /** قوائم الفحص: القوالب القابلة للتعديل ونتائج التشغيل لكل سيارة. */
+    private val checklistStore: ChecklistStore by lazy {
+        ChecklistStore(
+            templatesFile = StoreFiles.checklistTemplates(dataRoot),
+            runsFile = StoreFiles.checklistRuns(dataRoot),
+            defaults = { template -> defaultChecklistItems(template) },
+        )
+    }
+
+    /** نتائج اختبار البطارية والمولد. */
+    private val batteryStore: BatteryStore by lazy { BatteryStore(StoreFiles.battery(dataRoot)) }
+
+    /** نتائج تحليل تعديل الوقود (ملف واحد لكل السيارات). */
+    private val fuelTrimStore: FuelTrimStore by lazy { FuelTrimStore(StoreFiles.fuelTrims(dataRoot)) }
+
+    /** عروض الأسعار والفواتير. */
+    private val documentStore: WorkDocumentStore by lazy { WorkDocumentStore(StoreFiles.documents(dataRoot)) }
+
+    /** التذكيرات وقراءات العدّاد. */
+    private val reminderStore: ReminderStore by lazy { ReminderStore(StoreFiles.reminders(dataRoot)) }
+
+    /** سجل انتقالات مراحل الشغل (مصدر إحصائيات الورشة). */
+    private val jobEventStore: JobEventStore by lazy { JobEventStore(StoreFiles.jobEvents(dataRoot)) }
+
+    /** تصدير واستيراد نسخة واحدة من كل بيانات التطبيق. */
+    private val backupManager: BackupManager by lazy {
+        BackupManager(
+            dataRoot,
+            vehicleStore,
+            faultLogStore,
+            workshopStore,
+            sessionStore,
+            checklistStore,
+            batteryStore,
+            fuelTrimStore,
+            documentStore,
+            reminderStore,
+            jobEventStore,
+        )
+    }
+
+    /** بيانات الورشة (الاسم والهاتف والعنوان والشعار) التي تظهر في ترويسة التقرير. */
+    val workshop = MutableStateFlow(WorkshopProfile())
 
     /** جلسات التسجيل المحفوظة (الأحدث أولاً). */
     val sessions = MutableStateFlow<List<LogSession>>(emptyList())
@@ -240,6 +399,33 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     val faultLog = MutableStateFlow<List<FaultSnapshot>>(emptyList())
     /** ملفات السيارات المعروفة (من رقم الهيكل). */
     val vehicles = MutableStateFlow<List<VehicleProfile>>(emptyList())
+
+    /** تشغيلات قوائم الفحص المحفوظة (الأحدث أولاً). */
+    val checklistRuns = MutableStateFlow<List<ChecklistRun>>(emptyList())
+
+    /** بنود قوائم الفحص لكل قالب (المعدّلة أو الافتراضية). */
+    val checklistTemplates = MutableStateFlow<Map<ChecklistTemplate, List<ChecklistItem>>>(emptyMap())
+
+    /** نتائج اختبار البطارية والمولد المحفوظة (الأحدث أولاً). */
+    val batteryResults = MutableStateFlow<List<BatteryResult>>(emptyList())
+
+    /** نتائج تحليل تعديل الوقود المحفوظة (الأحدث أولاً). */
+    val fuelTrimResults = MutableStateFlow<List<FuelTrimRecord>>(emptyList())
+
+    /** مستندات الورشة المحفوظة (عروض الأسعار والفواتير). */
+    val documents = MutableStateFlow<List<WorkDocument>>(emptyList())
+
+    /** التذكيرات المحفوظة. */
+    val reminders = MutableStateFlow<List<Reminder>>(emptyList())
+
+    /** قراءات العدّاد المحفوظة (الأحدث زمنياً أولاً). */
+    val odometerReadings = MutableStateFlow<List<OdometerReading>>(emptyList())
+
+    /** سجل أحداث الشغل (مصدر إحصائيات الورشة). */
+    val jobEvents = MutableStateFlow<List<JobEvent>>(emptyList())
+
+    /** حالة شاشة تحليل تعديل الوقود. */
+    val fuelTrim = MutableStateFlow(FuelTrimUi())
     /** حالة التسجيل الحي. */
     val recording = MutableStateFlow(RecordingState())
     /** آخر عيّنات التسجيل لرسم المخطط الحي. */
@@ -523,6 +709,14 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         pending = null
         liveJob?.cancel()
         liveJob = null
+        // أي قياس جارٍ يتوقف مع الاتصال (لا تكمل قياساً على وصلة مقطوعة)
+        fuelTrimJob?.cancel()
+        fuelTrimJob = null
+        trimTestActive = false
+        trimIdleSamples.clear()
+        trimCruiseSamples.clear()
+        trimDtcs = null
+        fuelTrim.value = FuelTrimUi()
         elm?.close()
         elm = null
         supported = null
@@ -673,6 +867,12 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                         publishDemo(t)
                         tickRecorder()
                     } else {
+                        // أثناء قياس تعديل الوقود تتوقف القراءة العامة:
+                        // أولوية الجهاز للقياس حتى لا تتأخر العينات.
+                        if (trimTestActive) {
+                            delay(150)
+                            continue
+                        }
                         val e = elm ?: break
                         val sup = supported
                         cycle++
@@ -717,7 +917,9 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                             if (v == null) {
                                 val n = (misses[p] ?: 0) + 1
                                 misses[p] = n
-                                newAvail[p] = PidState.INVALID
+                                // الصفوف الخامية (بلا صيغة قياسية) لا قيمة لها أصلاً:
+                                // خامها السداسي هو كل ما يمكن عرضه، فلا يُتهم بأنها «قراءة صالحة»
+                                newAvail[p] = if (p.hasValue) PidState.INVALID else PidState.RAW
                                 // بعد 3 فشلات متتالية لا نُبقي آخر قيمة على الشاشة: القيمة القديمة المجمّدة
                                 // أسوأ من «--» لأنها تبدو حيّة وهي ليست كذلك.
                                 if (n >= 3) {
@@ -765,6 +967,24 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         Pid.RPM, Pid.SPEED, Pid.THROTTLE, Pid.CMD_THROTTLE, Pid.LOAD, Pid.MAF, Pid.MAP, Pid.TIMING -> 1
         Pid.COOLANT, Pid.INTAKE_TEMP, Pid.VOLTS, Pid.SHORT_TRIM, Pid.LONG_TRIM,
         Pid.FUEL_PRESSURE, Pid.ECONOMY -> 4
+        else -> extendedPeriod(p)
+    }
+
+    /**
+     * وتيرة قراءة الحساسات الموسّعة (المرحلة الأولى).
+     *
+     * الأسرع تغيّراً (جهد الأكسجين، لامدا، ضغط البوست، الدواسة) كل دورة أو كل دورتين،
+     * والبطيئة (حرارة الكتلايزر، حساسات العادم، فلتر الجسيمات) كل 20 دورة.
+     * كلما زاد عدد الحساسات المختارة ثقل جهاز ELM327، فالتوقيت مضبوط لا عشوائي.
+     */
+    private fun extendedPeriod(p: Pid): Int = when (p.group) {
+        Group.PEDAL -> 1
+        Group.OXYGEN -> 2
+        Group.TURBO -> 2
+        Group.EGR -> 4
+        Group.FUEL_AIR -> 4
+        Group.EXHAUST -> 20
+        Group.DIESEL -> 20
         else -> 20
     }
 
@@ -993,10 +1213,8 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             val ecuAtStart = ecu.value
             try {
                 val status = e.readStatus()
-                val freeze = mutableMapOf<Pid, Float>()
-                listOf(Pid.RPM, Pid.SPEED, Pid.COOLANT, Pid.THROTTLE, Pid.LOAD, Pid.VOLTS).forEach { p ->
-                    e.readFreezeFrame(p)?.let { freeze[p] = it }
-                }
+                val frame = e.readFreezeFrameData()
+                val freeze = frame.values
                 val vin = e.readVin()
                 val cycle = e.readMonitorsThisCycle()
                 val tests = e.readMode06()
@@ -1012,7 +1230,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 diag.value = if (status == null) {
-                    DiagUi(done = true, error = true, freeze = freeze, voltage = e.moduleVoltage, vin = vin)
+                    DiagUi(done = true, error = true, freeze = freeze, freezeDtc = frame.dtc, voltage = e.moduleVoltage, vin = vin)
                 } else {
                     DiagUi(
                         done = true,
@@ -1022,6 +1240,7 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                         monitorsIncomplete = status.monitorsIncomplete,
                         readiness = status.monitors.map { it.nameRes to it.status },
                         freeze = freeze,
+                        freezeDtc = frame.dtc,
                         voltage = e.moduleVoltage,
                         vin = vin,
                         thisCycle = cycle?.map { it.nameRes to it.status },
@@ -1054,7 +1273,11 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             R.string.mon_o2 to 2,
             R.string.mon_o2_heated to 2,
         ),
-        freeze = mapOf(Pid.RPM to 2150f, Pid.SPEED to 62f, Pid.COOLANT to 91f, Pid.LOAD to 47.5f, Pid.VOLTS to 14.1f),
+        freeze = mapOf(
+            Pid.COOLANT to 91f, Pid.LOAD to 47.5f, Pid.SPEED to 62f, Pid.RPM to 2150f,
+            Pid.SHORT_TRIM to 9.4f, Pid.LONG_TRIM to 13.3f, Pid.VOLTS to 14.1f,
+        ),
+        freezeDtc = "P0171",
         voltage = 14.1f,
         thisCycle = listOf(
             R.string.mon_oxid to 2, R.string.mon_fuel_system to 2,
@@ -1128,14 +1351,14 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
 
     /** مسار ملف CSV لجلسة محفوظة (يُشارك مباشرةً). */
     fun sessionCsvFile(id: String): File? {
-        val f = sessionStore.csvFile(id)
+        val f = sessionStore.csvFileOrNull(id) ?: return null
         return if (f.exists()) f else null
     }
 
     /** عيّنات جلسة محفوظة، لإعادة رسم المخطط من ملفها. */
     fun sessionSamples(id: String): List<LogSample> {
         val meta = sessionStore.load(id) ?: return emptyList()
-        val f = sessionStore.csvFile(id)
+        val f = sessionStore.csvFileOrNull(id) ?: return emptyList()
         if (!f.exists()) return emptyList()
         val pids = meta.pids.mapNotNull { n -> Pid.entries.firstOrNull { it.name == n } }
         return runCatching { LogCsv.parse(f.readText(Charsets.UTF_8), pids) }.getOrElse { emptyList() }
@@ -1163,6 +1386,8 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             codes = codes.distinctBy { it.code },
             distanceSinceClear = live.value[Pid.DIST_CLEAR],
             runtimeSinceClear = live.value[Pid.RUNTIME_CLEAR],
+            // القيم الحية لحظة الالتقاط: تُستعمل في جدول «قبل / بعد» بتقرير الإصلاح
+            live = KEY_LIVE_PIDS.mapNotNull { p -> live.value[p]?.let { p.name to it } }.toMap(),
         )
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { faultLogStore.append(snap) }
@@ -1250,6 +1475,811 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     /** يختار سيارة: يطبّق إعداداتها على الشاشة الحالية. */
     fun selectVehicle(vin: String) = applyVehicleSettings(vin)
 
+    // ------------------------------------------------- الزبائن وأوامر العمل
+
+    /** يحفظ بيانات الزبون وأمر العمل لسيارة (النصوص تُنظَّف في المخزن). */
+    fun updateJob(
+        vin: String,
+        customerName: String,
+        customerPhone: String,
+        plate: String,
+        mileageKm: Long,
+        status: JobStatus,
+        techNotes: String,
+        workDone: String,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val old = vehicleStore.find(vin)
+            val saved = runCatching {
+                vehicleStore.updateJob(
+                    vin, customerName, customerPhone, plate, mileageKm,
+                    status, techNotes, workDone, now,
+                )
+            }.getOrNull()
+            if (saved != null) {
+                // حدث الشغل: يُسجَّل فقط عند تغيّر المرحلة فعلاً
+                JobEventRecorder.recordIfChanged(old?.jobStatus, saved.jobStatus, now, saved.vin)
+                    ?.let { jobEventStore.append(it) }
+                // قراءة العدّاد: تُضاف تلقائياً إن كانت مختلفة وأحدث من آخر قراءة
+                recordOdometer(saved.vin, saved.mileageKm, now)
+            }
+            vehicles.value = vehicleStore.list()
+            jobEvents.value = jobEventStore.list()
+            odometerReadings.value = reminderStore.readings()
+        }
+    }
+
+    /**
+     * يضيف قراءة عداد تلقائياً عند حفظ الشغل.
+     *
+     * القراءة الأقل من آخر قراءة لا تُحفظ هنا: تحتاج موافقة صريحة من الفني
+     * (تصحيح) فتُضاف من شاشة التذكيرات بعد التأكيد.
+     */
+    private fun recordOdometer(vin: String, km: Long, now: Long) {
+        val last = reminderStore.latestReading(vin)
+        // القراءة الأقل من آخر قراءة لا تُحفظ هنا: تحتاج موافقة صريحة من الفني
+        if (!OdometerPolicy.autoAdd(last, km)) return
+        reminderStore.saveReading(OdometerReading(Ids.newId("odo", now), vin, km, now))
+    }
+
+    /** ينقل أمر العمل إلى المرحلة التالية بضغطة واحدة (يبقي بقية البيانات كما هي). */
+    fun advanceJob(vin: String) {
+        val v = vehicles.value.firstOrNull { VehicleStore.normalize(it.vin) == VehicleStore.normalize(vin) } ?: return
+        val next = v.jobStatus.next() ?: return
+        updateJob(v.vin, v.customerName, v.customerPhone, v.plate, v.mileageKm, next, v.techNotes, v.workDone)
+    }
+
+    /** يضيف سيارة يدوياً (لسيارة لا تعطي رقم هيكل). [onDone] يُستدعى على الخيط الرئيسي بالملف الجديد أو null. */
+    fun addManualVehicle(title: String, onDone: (VehicleProfile?) -> Unit) {
+        viewModelScope.launch {
+            val created = withContext(Dispatchers.IO) {
+                runCatching { vehicleStore.addManual(title, System.currentTimeMillis()) }.getOrNull()
+                    .also { vehicles.value = vehicleStore.list() }
+            }
+            onDone(created)
+        }
+    }
+
+    // ----------------------------------------------------------- الورشة
+
+    /** يحفظ اسم الورشة وهاتفها وعنوانها واسم الفني (الشعار يُدار بدالتيه المستقلتين). */
+    fun saveWorkshop(name: String, phone: String, address: String, techName: String = workshop.value.techName) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = runCatching {
+                workshopStore.save(
+                    workshop.value.copy(name = name, phone = phone, address = address, techName = techName),
+                )
+            }.getOrNull()
+            if (saved != null) workshop.value = saved
+        }
+    }
+
+    // ------------------------------------------------------------ التذكيرات
+
+    /** تفضيلات التذكيرات (إشعارات + آخر نسخة احتياطية): لا تدخل النسخة الاحتياطية. */
+    private val reminderPrefs: ReminderPrefs by lazy { ReminderPrefs(getApplication<Application>()) }
+
+    /** عمليات التذكيرات (منطقها في [ReminderController]). */
+    private val reminderController: ReminderController by lazy { ReminderController(reminderStore) }
+
+    /** هل التذكير بالإشعار مفعّل؟ */
+    val reminderNotificationsEnabled = MutableStateFlow(false)
+
+    /** حالة تذكير النسخة الاحتياطية (لشريط التنبيه في شاشة النسخ). */
+    val backupReminder = MutableStateFlow(BackupReminderStatus(BackupReminderState.DISABLED, null))
+
+    /** وقت آخر نسخة احتياطية **ناجحة** (epoch millis) أو null. */
+    val backupLastAt = MutableStateFlow<Long?>(null)
+
+    /** هل تذكير النسخة الاحتياطية مفعّل؟ */
+    val backupReminderEnabled = MutableStateFlow(false)
+
+    /** ينفّذ عملية على التذكيرات ثم يحدّث القائمة. */
+    private fun withReminders(block: () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { block() }
+            reminders.value = reminderStore.reminders()
+        }
+    }
+
+    /** يحفظ تذكيراً. */
+    fun saveReminder(reminder: Reminder) = withReminders { reminderController.save(reminder) }
+
+    /** يحذف تذكيراً. */
+    fun deleteReminder(id: String) = withReminders { reminderController.delete(id) }
+
+    /** يؤجل تذكيراً (لا يغيّر الاستحقاق الأصلي). */
+    fun snoozeReminder(reminder: Reminder, days: Long) = withReminders {
+        reminderController.snooze(reminder, LocalDate.now().toEpochDay(), days)
+    }
+
+    /** يستبعد تذكيراً. */
+    fun dismissReminder(reminder: Reminder) = withReminders { reminderController.dismiss(reminder) }
+
+    /** «تم وجدّد»: يقفل التذكير وينشئ دورة جديدة. */
+    fun renewReminder(reminder: Reminder, newBaseKm: Long?) = withReminders {
+        val now = System.currentTimeMillis()
+        reminderController.renew(reminder, newBaseKm, LocalDate.now().toEpochDay(), now, Ids.newId("rem", now))
+    }
+
+    /** يضيف قراءة عداد (الأقل من آخر قراءة يحتاج موافقة صريحة). */
+    fun saveOdometerReading(vin: String, km: Long, approved: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val last = reminderStore.latestReading(vin)
+            if (!OdometerPolicy.autoAdd(last, km) && !(approved && OdometerPolicy.needsApproval(last, km))) return@launch
+            val now = System.currentTimeMillis()
+            runCatching { reminderStore.saveReading(OdometerReading(Ids.newId("odo", now), vin, km, now)) }
+            odometerReadings.value = reminderStore.readings()
+        }
+    }
+
+    /** يفعّل أو يوقف التذكير بالإشعار (يعمل الإيقاف بلا أي إذن). */
+    fun setReminderNotifications(enabled: Boolean) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                reminderPrefs.notificationsEnabled = enabled
+                if (enabled) ReminderWorker.schedule(app) else ReminderWorker.cancel(app)
+            }
+            reminderNotificationsEnabled.value = enabled
+        }
+    }
+
+    /** يضبط تذكير النسخة الاحتياطية (لا يدخل النسخة الاحتياطية). */
+    fun setBackupReminder(enabled: Boolean, intervalDays: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val prefs = reminderPrefs
+                if (enabled && !prefs.backupReminderEnabled) prefs.backupEnabledAt = LocalDate.now().toEpochDay()
+                prefs.backupIntervalDays = intervalDays.coerceIn(1, 365)
+                prefs.backupReminderEnabled = enabled
+            }
+            refreshBackupReminder()
+        }
+    }
+
+    /** يسجّل وقت آخر نسخة بعد نجاح الكتابة فقط. */
+    fun recordBackupWritten(now: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { reminderPrefs.lastBackupAt = now }
+            refreshBackupReminder()
+        }
+    }
+
+    /** يعيد حساب حالة تذكير النسخة الاحتياطية. */
+    private fun refreshBackupReminder() {
+        val zone = ZoneId.systemDefault()
+        val hasData = vehicles.value.isNotEmpty() || documents.value.isNotEmpty() ||
+            reminders.value.isNotEmpty() || faultLog.value.isNotEmpty()
+        backupLastAt.value = reminderPrefs.lastBackupAt
+        backupReminderEnabled.value = reminderPrefs.backupReminderEnabled
+        backupReminder.value = BackupReminder.status(
+            today = LocalDate.now(zone).toEpochDay(),
+            lastBackupAt = reminderPrefs.lastBackupAt?.let {
+                java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay()
+            },
+            enabledAt = reminderPrefs.backupEnabledAt,
+            intervalDays = reminderPrefs.backupIntervalDays,
+            hasData = hasData,
+            enabled = reminderPrefs.backupReminderEnabled,
+        )
+    }
+
+    /** عمليات المستندات (منطقها في [DocumentController]). */
+    private val documentController: DocumentController by lazy {
+        DocumentController(documentStore, vehicleStore)
+    }
+
+    /** ينفّذ عملية على المستندات ثم يحدّث القائمة. */
+    private fun <T> withDocuments(block: () -> T, onDone: (T?) -> Unit) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { block() }.getOrNull() }
+            documents.value = documentStore.list()
+            onDone(res)
+        }
+    }
+
+    /** يحفظ مسودة مستند (المستند الصادر لا يُعدَّل). */
+    fun saveDocument(doc: WorkDocument, onDone: (WorkDocument?) -> Unit) =
+        withDocuments({ documentController.saveDraft(doc) }, onDone)
+
+    /** يصدر مستنداً: يمنعه رقماً وتاريخ إصدار ولقطة الزبون والسيارة. */
+    fun issueDocument(doc: WorkDocument, onDone: (WorkDocument?) -> Unit) =
+        withDocuments({ documentController.issue(doc, System.currentTimeMillis(), ZoneId.systemDefault()) }, onDone)
+
+    /** يغيّر حالة مستند (قبول/رفض/دفع). */
+    fun setDocumentStatus(doc: WorkDocument, status: WorkDocStatus, onDone: (WorkDocument?) -> Unit) =
+        withDocuments({ documentController.changeStatus(doc, status, System.currentTimeMillis()) }, onDone)
+
+    /** يلغي مستنداً بسبب (لا ملغى بلا سبب). */
+    fun voidDocument(doc: WorkDocument, reason: String, onDone: (WorkDocument?) -> Unit) =
+        withDocuments({ documentController.void(doc, reason, System.currentTimeMillis()) }, onDone)
+
+    /** يحذف مسودة (لا حذف لمستند صادر). */
+    fun deleteDocument(doc: WorkDocument, onDone: (Boolean) -> Unit) =
+        withDocuments({ documentController.delete(doc) }) { ok -> onDone(ok == true) }
+
+    /** يحوّل عرض سعر مقبولاً إلى فاتورة مسودة جديدة. */
+    fun convertQuoteToInvoice(doc: WorkDocument, onDone: (WorkDocument?) -> Unit) =
+        withDocuments({ documentController.convertToInvoice(doc, System.currentTimeMillis()) }, onDone)
+
+    /** ملف شعار الورشة إن وُجد فعلاً (الاسم وحده في الإعدادات لا يكفي: الملف قد يُحذف). */
+    fun workshopLogoFile(): File? = logoFile.takeIf { workshop.value.logoStamp > 0 && it.exists() }
+
+    /** يستورد صورة الشعار من [uri]. [onResult] يُستدعى على الخيط الرئيسي (true = نجح). */
+    fun setWorkshopLogo(uri: Uri, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val imported = WorkshopLogo.import(getApplication<Application>(), uri, logoFile)
+                if (imported) {
+                    runCatching {
+                        workshop.value = workshopStore.save(workshop.value.copy(logoStamp = System.currentTimeMillis()))
+                    }
+                }
+                imported
+            }
+            onResult(ok)
+        }
+    }
+
+    fun clearWorkshopLogo() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { logoFile.delete() }
+            runCatching { workshop.value = workshopStore.save(workshop.value.copy(logoStamp = 0L)) }
+        }
+    }
+
+    // ------------------------------------------------------ قوائم الفحص الفني
+
+    /** بنود قالب الفحص: المُعدّلة إن وُجدت وإلا الافتراضية. */
+    fun checklistItems(template: ChecklistTemplate): List<ChecklistItem> =
+        checklistStore.templateItems(template)
+
+    /** يحفظ بنود قالب بعد تعديلها (إضافة أو حذف أو إعادة ترتيب). */
+    fun saveChecklistTemplate(template: ChecklistTemplate, items: List<ChecklistItem>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { checklistStore.saveTemplate(template, items) }
+            checklistTemplates.value = loadChecklistTemplates()
+        }
+    }
+
+    /** يرجّع القالب إلى بنوده الافتراضية. */
+    fun resetChecklistTemplate(template: ChecklistTemplate) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { checklistStore.resetTemplate(template) }
+            checklistTemplates.value = loadChecklistTemplates()
+        }
+    }
+
+    /** يحفظ نتيجة قائمة فحص (لكل سيارة ولكل قالب). */
+    fun saveChecklist(
+        vin: String,
+        template: ChecklistTemplate,
+        entries: List<ChecklistEntry>,
+        techName: String = workshop.value.techName,
+    ) {
+        val now = System.currentTimeMillis()
+        val run = ChecklistRun(
+            id = "chk_" + now + "_" + UUID.randomUUID().toString().take(6),
+            vin = vin,
+            template = template,
+            timestamp = now,
+            entries = entries,
+            techName = techName,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { checklistStore.saveRun(run) }
+            checklistRuns.value = checklistStore.allRuns()
+        }
+    }
+
+    /** أحدث قائمة فحص محفوظة لسيارة وقالب. */
+    fun latestChecklist(vin: String, template: ChecklistTemplate): ChecklistRun? =
+        checklistStore.latestRun(vin, template)
+
+    /** بنود القوالب كما هي محفوظة الآن. */
+    private fun loadChecklistTemplates(): Map<ChecklistTemplate, List<ChecklistItem>> {
+        val out = LinkedHashMap<ChecklistTemplate, List<ChecklistItem>>()
+        ChecklistTemplate.entries.forEach { out[it] = checklistStore.templateItems(it) }
+        return out
+    }
+
+    /** البنود الافتراضية لكل قالب (نصوص من الموارد بلغة التطبيق). */
+    private fun defaultChecklistItems(template: ChecklistTemplate): List<ChecklistItem> {
+        val arr = when (template) {
+            ChecklistTemplate.PRE_SALE -> R.array.chk_default_pre_sale
+            ChecklistTemplate.POST_REPAIR -> R.array.chk_default_post_repair
+        }
+        return strArray(arr).mapIndexed { index, text ->
+            ChecklistItem(template.key + "_" + (index + 1), text, index)
+        }
+    }
+
+    /** مصفوفة نصوص بلغة التطبيق المختارة (لا بلغة النظام). */
+    private fun strArray(id: Int): Array<String> {
+        val app = getApplication<Application>()
+        val tag = LocalePrefs.saved(app)
+        if (tag.isNullOrBlank()) return app.resources.getStringArray(id)
+        val cfg = Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+        return app.createConfigurationContext(cfg).resources.getStringArray(id)
+    }
+
+    // ----------------------------------------------- اختبار البطارية والمولد
+
+    /** يقرأ الجهد مرة واحدة من الجهاز المتصل (null إن لم يوجد اتصال أو فشلت القراءة). */
+    suspend fun readVolts(): Float? {
+        val e = elm ?: return null
+        return runCatching { e.readPidRaw(Pid.VOLTS).first }.getOrNull()
+    }
+
+    /**
+     * يأخذ عيّنات الجهد بأسرع ما يمكن (لمحظة التقليب) ويمرّر كل عينة.
+     *
+     * كثير من أجهزة ELM327 تبطئ أثناء التقليب أو تنقطع: نتوقّف عند أول خطأ
+     * بدل أن يسقط التطبيق، ويبقى أقل جهد رأيناه صالحاً.
+     */
+    suspend fun sampleVolts(onSample: (Float?) -> Unit) {
+        val e = elm ?: return
+        try {
+            while (currentCoroutineContext().isActive) {
+                if (elm !== e) break
+                val v = runCatching { e.readPidRaw(Pid.VOLTS).first }.getOrNull()
+                onSample(v)
+                delay(40)
+            }
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            // انقطاع أثناء التقليب: نُعلم المستخدم بنهاية المراقبة
+            onSample(null)
+        }
+    }
+
+    /** يحفظ نتيجة اختبار البطارية والمولد مع السيارة. */
+    fun saveBatteryResult(result: BatteryResult) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { batteryStore.save(result) }
+            batteryResults.value = batteryStore.list()
+        }
+    }
+
+    /** نتائج اختبار البطارية والمولد لسيارة (الأحدث أولاً). */
+    fun batteryFor(vin: String): List<BatteryResult> = batteryStore.forVehicle(vin)
+
+    // ----------------------------------------------- تحليل تعديل الوقود
+
+    /** مهمة القياس الجاري (تُلغى عند قطع الاتصال أو إلغاء المستخدم). */
+    private var fuelTrimJob: Job? = null
+
+    /**
+     * أثناء قياس تعديل الوقود تتوقف القراءة العامة.
+     *
+     * القراءة العامة تستهلك وقت الجهاز (كل أمر رحلة ذهاب وإياب)، فتنافس
+     * مع قياس التعديلات وتُفسد دقته. الأولوية للقياس أثناء تشغيله.
+     */
+    @Volatile
+    private var trimTestActive = false
+
+    /** عينات الخطوة الأولى (اللاحم). */
+    private val trimIdleSamples = ArrayList<TrimSample>()
+
+    /** عينات الخطوة الثانية (سرعة ثابتة). */
+    private val trimCruiseSamples = ArrayList<TrimSample>()
+
+    /** أكواد الأعطال المخزنة (تُقرأ مرة واحدة قبل الحكم). null = لم تُقرأ. */
+    private var trimDtcs: List<String>? = null
+
+    /**
+     * الفحص المبدئي: هل السيارة تصلح للتحليل؟ (ديزل أو بلا تعديل وقود)
+     * مع قراءة حرارة الماء وحالة الحلقة المغلقة.
+     */
+    fun prepareFuelTrim() {
+        // لا نمسح قياساً جارياً ولا نتيجة جاهزة (إعادة فتح الشاشة مثلاً)
+        val cur = fuelTrim.value
+        if (cur.stage == FuelTrimStage.RECORDING || cur.stage == FuelTrimStage.RESULT) return
+        // بين الخطوتين (انتهى اللاحم وننتظر السرعة الثابتة): إعادة فتح الشاشة لا تمسح ما جُمع
+        if (cur.stage == FuelTrimStage.IDLE && cur.step == TrimStep.CRUISE && trimIdleSamples.isNotEmpty()) return
+        val e = elm
+        if (e == null) {
+            fuelTrim.value = FuelTrimUi(stage = FuelTrimStage.ERROR, errorRes = R.string.ft_need_connection)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val diesel = isDiesel()
+                val sup = supported
+                // خريطة الدعم قد لا تُقرأ: عندئذ نجرّب القراءة ونحكم على النتيجة
+                val trimSupported = sup == null ||
+                    (sup.contains(Pid.SHORT_TRIM.id) && sup.contains(Pid.LONG_TRIM.id))
+                val coolant = e.readPidRaw(Pid.COOLANT).first
+                val status = e.readPidRaw(Pid.FUEL_SYSTEM_1).first?.toInt()
+                // البنك الثاني: نفس شرط القياس (أعلنته الوحدة أو لم تُقرأ خريطة الدعم).
+                // نقرأ حالته وتعديله القصير معاً، لأن حالته لا تُعتمد إلا مع تعديلاته في العينة نفسها.
+                val tryBank2 = sup == null || sup.contains(Pid.SHORT_TRIM_B2.id)
+                val stftB2 = if (tryBank2) e.readPidRaw(Pid.SHORT_TRIM_B2).first else null
+                val status2 = if (tryBank2 && (sup == null || sup.contains(Pid.FUEL_SYSTEM_2.id))) {
+                    e.readPidRaw(Pid.FUEL_SYSTEM_2).first?.toInt()
+                } else {
+                    null
+                }
+                val (loop, _) = FuelTrimAnalysis.loopStateOf(
+                    listOf(
+                        TrimSample(
+                            0L, 0f, coolant,
+                            stftBank2 = stftB2,
+                            fuelStatus = status,
+                            fuelStatusBank2 = status2,
+                        ),
+                    ),
+                )
+                fuelTrim.value = FuelTrimUi(
+                    stage = FuelTrimStage.IDLE,
+                    diesel = diesel,
+                    trimSupported = trimSupported,
+                    coolantC = coolant,
+                    loopState = loop,
+                )
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                if (elm === e) lost() else {
+                    fuelTrim.value = FuelTrimUi(stage = FuelTrimStage.ERROR, errorRes = R.string.ft_read_failed)
+                }
+            }
+        }
+    }
+
+    /**
+     * يبدأ قياس خطوة (تباطؤ أو سرعة ثابتة).
+     *
+     * العينات خارج نطاق الدورات تُهمَل ولا تُحسب، والقياس ينتهي بعد
+     * [FuelTrimConfig.STEP_MIN_MS] إن كثرت العينات الصالحة، أو عند
+     * [FuelTrimConfig.STEP_MAX_MS] على أي حال.
+     */
+    fun startFuelTrimStep(step: TrimStep) {
+        val e = elm ?: return
+        if (fuelTrimJob?.isActive == true) return
+        val ui = fuelTrim.value
+        // ديزل أو بلا تعديل وقود: لا قياس أصلاً
+        if (ui.diesel || !ui.trimSupported) return
+        // قياس جديد من أوله: لا نعيد استعمال أكواد قُرئت في قياس سابق (قد تكون مُسحت أو لسيارة أخرى)
+        if (step == TrimStep.IDLE) {
+            trimDtcs = null
+            trimCruiseSamples.clear()
+        }
+
+        fuelTrimJob = viewModelScope.launch {
+            trimTestActive = true
+            val collected = ArrayList<TrimSample>()
+            var discarded = 0
+            var failures = 0
+            val started = System.currentTimeMillis()
+            var failed = false
+            try {
+                fuelTrim.update {
+                    it.copy(
+                        stage = FuelTrimStage.RECORDING,
+                        step = step,
+                        elapsedMs = 0L,
+                        samples = 0,
+                        discarded = 0,
+                        warningRes = null,
+                        errorRes = null,
+                        stepSamples = emptyList(),
+                        result = null,
+                    )
+                }
+                while (isActive) {
+                    val elapsed = System.currentTimeMillis() - started
+                    val sample = readTrimSample(e, elapsed)
+                    if (sample == null) {
+                        // قراءة فاشلة: نعيد المحاولة، وبعد ثلاث محاولات متتالية نوقف
+                        failures++
+                        if (failures >= 3) {
+                            fuelTrim.update {
+                                it.copy(stage = FuelTrimStage.ERROR, errorRes = R.string.ft_read_failed)
+                            }
+                            failed = true
+                            break
+                        }
+                        delay(FuelTrimConfig.SAMPLE_INTERVAL_MS)
+                        continue
+                    }
+                    failures = 0
+                    val range = FuelTrimConfig.rpmRange(step)
+                    if (sample.rpm < range.start || sample.rpm > range.endInclusive) {
+                        // خارج النطاق: العينة مهملة ولا تدخل في المتوسط
+                        discarded++
+                        fuelTrim.update {
+                            it.copy(
+                                elapsedMs = elapsed,
+                                discarded = discarded,
+                                rpm = sample.rpm,
+                                coolantC = sample.coolantC,
+                                warningRes = R.string.ft_rpm_out_of_range,
+                            )
+                        }
+                    } else {
+                        collected += sample
+                        fuelTrim.update {
+                            it.copy(
+                                elapsedMs = elapsed,
+                                samples = FuelTrimAnalysis.trimSampleCount(collected),
+                                discarded = discarded,
+                                rpm = sample.rpm,
+                                coolantC = sample.coolantC,
+                                stft = sample.stft,
+                                ltft = sample.ltft,
+                                stftBank2 = sample.stftBank2,
+                                ltftBank2 = sample.ltftBank2,
+                                loopState = FuelTrimAnalysis.loopStateOf(listOf(sample)).first,
+                                stepSamples = collected.toList(),
+                                warningRes = null,
+                            )
+                        }
+                        if (elapsed >= FuelTrimConfig.STEP_MIN_MS &&
+                            FuelTrimAnalysis.trimSampleCount(collected) >= FuelTrimConfig.MIN_SAMPLES
+                        ) break
+                    }
+                    if (elapsed >= FuelTrimConfig.STEP_MAX_MS) break
+                    delay(FuelTrimConfig.SAMPLE_INTERVAL_MS)
+                }
+                if (failed) return@launch
+
+                if (FuelTrimAnalysis.trimSampleCount(collected) < FuelTrimConfig.MIN_SAMPLES) {
+                    fuelTrim.update {
+                        it.copy(stage = FuelTrimStage.ERROR, errorRes = R.string.ft_insufficient_samples)
+                    }
+                    return@launch
+                }
+
+                if (step == TrimStep.IDLE) {
+                    trimIdleSamples.clear()
+                    trimIdleSamples.addAll(collected)
+                    // الخطوة التالية: السرعة الثابتة
+                    fuelTrim.update {
+                        it.copy(
+                            stage = FuelTrimStage.IDLE,
+                            step = TrimStep.CRUISE,
+                            warningRes = null,
+                            errorRes = null,
+                            stepSamples = emptyList(),
+                        )
+                    }
+                    return@launch
+                }
+
+                trimCruiseSamples.clear()
+                trimCruiseSamples.addAll(collected)
+                // الأكواد المخزنة تُقرأ مرة واحدة: نحتاجها لملاحظة «التعديلات طبيعية لكن في أكواد»
+                if (trimDtcs == null) {
+                    trimDtcs = runCatching { e.readDtcs("03") }.getOrNull()
+                }
+                val result = FuelTrimAnalysis.analyze(
+                    TrimRun(
+                        idle = trimIdleSamples.toList(),
+                        cruise = trimCruiseSamples.toList(),
+                        diesel = isDiesel(),
+                        trimSupported = fuelTrim.value.trimSupported,
+                        dtcCount = trimDtcs?.size,
+                        dtcCodes = trimDtcs.orEmpty(),
+                    ),
+                )
+                fuelTrim.update {
+                    it.copy(
+                        stage = FuelTrimStage.RESULT,
+                        result = result,
+                        allSamples = trimIdleSamples.toList() + trimCruiseSamples.toList(),
+                        stepSamples = emptyList(),
+                        warningRes = null,
+                        errorRes = null,
+                    )
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                if (elm === e) lost() else {
+                    fuelTrim.value = FuelTrimUi(stage = FuelTrimStage.ERROR, errorRes = R.string.ft_read_failed)
+                }
+            } finally {
+                trimTestActive = false
+            }
+        }
+    }
+
+    /**
+     * يقرأ عيّنة واحدة: دورات، حرارة ماء، تعديلات الوقود، وحالة نظام الوقود.
+     * يرجع null إن تعذّرت قراءة الدورات (أساس العيّنة).
+     */
+    private suspend fun readTrimSample(e: Elm327, elapsed: Long): TrimSample? {
+        val sup = supported
+        val pids = ArrayList<Pid>()
+        pids += Pid.RPM
+        pids += Pid.COOLANT
+        pids += Pid.SHORT_TRIM
+        pids += Pid.LONG_TRIM
+        // البنك الثاني: إن أعلنته الوحدة أو لم تُقرأ خريطة الدعم فنجرّبه
+        if (sup == null || sup.contains(Pid.SHORT_TRIM_B2.id)) {
+            pids += Pid.SHORT_TRIM_B2
+            pids += Pid.LONG_TRIM_B2
+        }
+        pids += Pid.FUEL_SYSTEM_1
+        if (sup == null || sup.contains(Pid.FUEL_SYSTEM_2.id)) pids += Pid.FUEL_SYSTEM_2
+
+        val res = e.readPids(pids).toMap()
+        val rpm = res[Pid.RPM]?.first ?: return null
+        return TrimSample(
+            elapsedMs = elapsed,
+            rpm = rpm,
+            coolantC = res[Pid.COOLANT]?.first,
+            stft = res[Pid.SHORT_TRIM]?.first,
+            ltft = res[Pid.LONG_TRIM]?.first,
+            stftBank2 = res[Pid.SHORT_TRIM_B2]?.first,
+            ltftBank2 = res[Pid.LONG_TRIM_B2]?.first,
+            fuelStatus = res[Pid.FUEL_SYSTEM_1]?.first?.toInt(),
+            fuelStatusBank2 = res[Pid.FUEL_SYSTEM_2]?.first?.toInt(),
+        )
+    }
+
+    /**
+     * يلغي القياس الجاري ويمسح ما جُمع.
+     *
+     * التصفير يمسح أيضاً معلومات السيارة (ديزل، دعم التعديل، حرارة الماء، حالة الحلقة)،
+     * فإن كان الاتصال قائماً نعيد الفحص المبدئي حتى لا يختفي تحذير الديزل ويُفتح زر «ابدأ».
+     */
+    fun cancelFuelTrim() {
+        fuelTrimJob?.cancel()
+        fuelTrimJob = null
+        trimTestActive = false
+        trimIdleSamples.clear()
+        trimCruiseSamples.clear()
+        trimDtcs = null
+        fuelTrim.value = FuelTrimUi()
+        if (conn.value is Conn.Connected) prepareFuelTrim()
+    }
+
+    /**
+     * يحفظ نتيجة التحليل مع السيارة.
+     *
+     * [fallbackVin] يُستعمل إن لم تعطِ السيارة رقم هيكل (بعض السيارات لا تعطي).
+     * [phase] مرحلة القياس (قبل الإصلاح / بعده / بلا تصنيف): القياس بلا
+     * تصنيف لا يدخل في مقارنة «قبل / بعد».
+     */
+    fun saveFuelTrimResult(fallbackVin: String = "", phase: MeasurePhase = MeasurePhase.UNSET) {
+        val r = fuelTrim.value.result ?: return
+        val vin = car.value?.vin?.takeIf { it.isNotBlank() } ?: fallbackVin
+        val record = FuelTrimRecord(
+            id = "ftr_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().take(6),
+            vin = vin,
+            timestamp = System.currentTimeMillis(),
+            verdict = r.verdict,
+            severity = r.severity,
+            loopState = r.loopState,
+            blockReason = r.blockReason,
+            causes = r.causes,
+            dtcCount = r.dtcCount,
+            dtcCodes = r.dtcCodes,
+            coolantC = r.coolantC,
+            banks = r.banks,
+            samples = fuelTrim.value.allSamples,
+            phase = phase,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { fuelTrimStore.save(record) }
+            fuelTrimResults.value = fuelTrimStore.list()
+        }
+    }
+
+    /** نتائج تحليل تعديل الوقود لسيارة (الأحدث أولاً). */
+    fun fuelTrimFor(vin: String): List<FuelTrimRecord> = fuelTrimStore.forVehicle(vin)
+
+    /** أحدث نتيجة تحليل تعديل الوقود لسيارة. */
+    fun latestFuelTrim(vin: String): FuelTrimRecord? = fuelTrimStore.latest(vin)
+
+    // ----------------------------------------------------- النسخ الاحتياطي
+
+    /**
+     * يصدّر نسخة من كل بيانات التطبيق (في خيط IO) ويمرّر نصها للواجهة
+     * لتكتبه في الملف الذي يختاره المستخدم.
+     */
+    fun exportBackup(password: String?, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { backupManager.export(backupSettings(), appVersion(), password) }.getOrNull()
+            }
+            onDone(text)
+        }
+    }
+
+    /** يستورد نسخة: يفحصها ثم يطبّقها (دمج أو استبدال الكل). */
+    fun importBackup(text: String, password: String?, mode: ImportMode, onDone: (ImportOutcome) -> Unit) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { backupManager.import(text, password, mode) }
+                    .getOrElse { ImportOutcome.Failed(BackupProblem.CORRUPT, it.message.orEmpty()) }
+            }
+            if (outcome is ImportOutcome.Done) {
+                applyBackupSettings(outcome.settings)
+                refreshStores()
+            }
+            onDone(outcome)
+        }
+    }
+
+    /** يعيد قراءة كل المخازن وتحديث الواجهة بعد استيراد. */
+    private fun refreshStores() {
+        runCatching { sessions.value = sessionStore.list() }
+        runCatching { faultLog.value = faultLogStore.list() }
+        runCatching { vehicles.value = vehicleStore.list() }
+        runCatching { workshop.value = workshopStore.load() }
+        runCatching { checklistRuns.value = checklistStore.allRuns() }
+        runCatching { checklistTemplates.value = loadChecklistTemplates() }
+        runCatching { batteryResults.value = batteryStore.list() }
+        runCatching { fuelTrimResults.value = fuelTrimStore.list() }
+        runCatching { documents.value = documentStore.list() }
+        runCatching { reminders.value = reminderStore.reminders() }
+        runCatching { odometerReadings.value = reminderStore.readings() }
+        runCatching { jobEvents.value = jobEventStore.list() }
+        refreshBackupReminder()
+    }
+
+    /** إعدادات التطبيق كما تُصدَّر في النسخة. */
+    private fun backupSettings(): BackupSettings = BackupSettings(
+        units = settings.value.units.encode(),
+        thresholds = Thresholds.encode(settings.value.thresholds),
+        alertsEnabled = settings.value.alertsEnabled,
+        alertSound = settings.value.alertSound,
+        alertVibrate = settings.value.alertVibrate,
+        wifiHost = settings.value.wifiHost,
+        wifiPort = settings.value.wifiPort,
+        dashLayout = DashLayout.encode(dash.value),
+        sensors = sensorSel.value.joinToString(",") { it.name },
+    )
+
+    /** يطبّق إعدادات وردت من نسخة (بعد نجاح الاستيراد). */
+    private fun applyBackupSettings(s: BackupSettings?) {
+        if (s == null) return
+        val units = UnitPrefs.decode(s.units)
+        val thresholds = Thresholds.decode(s.thresholds)
+        settings.update { cur ->
+            cur.copy(
+                units = units ?: cur.units,
+                thresholds = thresholds ?: cur.thresholds,
+                alertsEnabled = s.alertsEnabled,
+                alertSound = s.alertSound,
+                alertVibrate = s.alertVibrate,
+                wifiHost = s.wifiHost.ifBlank { cur.wifiHost },
+                wifiPort = s.wifiPort.ifBlank { cur.wifiPort },
+            )
+        }
+        runCatching {
+            prefs.edit()
+                .putString("units", s.units)
+                .putString("thresholds", s.thresholds)
+                .putBoolean("alerts_on", s.alertsEnabled)
+                .putBoolean("alert_sound", s.alertSound)
+                .putBoolean("alert_vibrate", s.alertVibrate)
+                .putString("wifi_host", s.wifiHost)
+                .putString("wifi_port", s.wifiPort)
+                .putString("layout", s.dashLayout)
+                .putString("sensors", s.sensors)
+                .apply()
+        }
+        runCatching { DashLayout.decode(s.dashLayout) }.getOrNull()?.let { dash.value = it }
+        val pids = s.sensors.split(',').mapNotNull { n -> Pid.entries.firstOrNull { it.name == n } }.distinct()
+        if (pids.isNotEmpty()) sensorSel.value = pids
+    }
+
+    /** إصدار التطبيق كما هو في حزمة النظام (يكتب في ترويسة النسخة). */
+    private fun appVersion(): String {
+        val app = getApplication<Application>()
+        return runCatching {
+            app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+    }
+
+
     // يجب أن يأتي هذا الـ init بعد كل الخصائص أعلاه: كوروتين IO قد يبدأ فوراً على خيط آخر، فلو كان في أول
     // الصنف لقرأ sessions وfaultLog وvehicles والمخازن قبل تهيئتها (null) وفشل التحميل بصمت داخل runCatching.
     init {
@@ -1263,6 +2293,17 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { sessions.value = sessionStore.list() }
             runCatching { faultLog.value = faultLogStore.list() }
             runCatching { vehicles.value = vehicleStore.list() }
+            runCatching { workshop.value = workshopStore.load() }
+            runCatching { checklistRuns.value = checklistStore.allRuns() }
+            runCatching { checklistTemplates.value = loadChecklistTemplates() }
+            runCatching { batteryResults.value = batteryStore.list() }
+            runCatching { fuelTrimResults.value = fuelTrimStore.list() }
+            runCatching { documents.value = documentStore.list() }
+            runCatching { reminders.value = reminderStore.reminders() }
+            runCatching { odometerReadings.value = reminderStore.readings() }
+            runCatching { jobEvents.value = jobEventStore.list() }
+            runCatching { reminderNotificationsEnabled.value = reminderPrefs.notificationsEnabled }
+            runCatching { refreshBackupReminder() }
         }
         // نتائج البحث عن أجهزة BLE تُنشر في الواجهة
         viewModelScope.launch {

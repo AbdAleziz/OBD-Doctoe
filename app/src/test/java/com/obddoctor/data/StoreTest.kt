@@ -86,6 +86,57 @@ class StoreTest {
         assertNull(store.load("b"))
     }
 
+    private fun sessionJson(id: String) =
+        org.json.JSONObject().put("id", id).put("vin", "V").put("title", "T").toString()
+
+    @Test fun session_decode_accepts_generated_and_simple_ids() {
+        val store = SessionStore(dir)
+        assertEquals("log_1767225600000_ab12cd", store.decode(sessionJson("log_1767225600000_ab12cd")).id)
+        assertEquals("a-B_9", store.decode(sessionJson("a-B_9")).id)
+        assertEquals("x".repeat(100), store.decode(sessionJson("x".repeat(100))).id)
+    }
+
+    @Test fun session_decode_rejects_ids_that_could_escape_the_folder() {
+        val store = SessionStore(dir)
+        val bad = listOf(
+            "", "../evil", "..", ".", "a/b", "a\\b", "/etc/passwd", "C:\\x", "a.b", "a b",
+            "evil.json", "a\u0000b", "\u0627\u0628", "x".repeat(101), "a\n", "log_1/../../x",
+        )
+        for (id in bad) {
+            val failed = runCatching { store.decode(sessionJson(id)) }.isFailure
+            assertTrue("id should be rejected: [$id]", failed)
+        }
+    }
+
+    @Test fun session_decode_rejects_a_missing_id() {
+        val store = SessionStore(dir)
+        assertTrue(runCatching { store.decode("{\"vin\":\"V\"}") }.isFailure)
+    }
+
+    @Test fun session_store_ignores_a_stray_file_with_a_bad_id_in_the_list() {
+        val store = SessionStore(dir)
+        store.save(LogSession("good", "V", "Car", 1000L, 2000L, listOf("RPM"), 1))
+        File(store.dir(), "bad.json").writeText(sessionJson("../evil"), Charsets.UTF_8)
+        assertEquals(listOf("good"), store.list().map { it.id })
+    }
+
+    @Test fun session_store_refuses_to_load_or_delete_a_bad_id() {
+        val store = SessionStore(File(dir, "sessions"))
+        val outside = File(dir, "victim.json")
+        outside.writeText("keep", Charsets.UTF_8)
+        assertNull(store.load("../victim"))
+        store.delete("../victim")
+        assertTrue(outside.exists())
+        assertTrue(runCatching { store.csvFile("../victim") }.isFailure)
+    }
+
+    @Test fun session_store_csv_lookup_for_the_ui_never_throws() {
+        val store = SessionStore(File(dir, "sessions"))
+        assertNull(store.csvFileOrNull("../victim"))
+        assertNull(store.csvFileOrNull(""))
+        assertEquals("log_1_ab.csv", store.csvFileOrNull("log_1_ab")!!.name)
+    }
+
     // -------------------------------------------------------------- الأعطال
 
     private fun snap(id: String, kind: SnapshotKind, codes: List<String>, at: Long) = FaultSnapshot(
@@ -165,5 +216,32 @@ class StoreTest {
         assertTrue(VehicleStore.isTrackable("4T1BF1FK5JU000000"))
         assertFalse(VehicleStore.isTrackable(""))
         assertFalse(VehicleStore.isTrackable("12345"))
+    }
+
+    // ------------------------------------------------------------- البطارية
+
+    @Test fun the_stage_of_a_battery_measurement_is_saved_and_read_back() {
+        val store = BatteryStore(File(dir, "battery.json"))
+        store.save(
+            BatteryResult(
+                id = "b1",
+                vin = "VIN1",
+                timestamp = 1000L,
+                cranking = 9.4f,
+                phase = MeasurePhase.BEFORE,
+            ),
+        )
+        assertEquals(MeasurePhase.BEFORE, store.list().first().phase)
+    }
+
+    @Test fun an_old_battery_record_without_a_stage_is_read_as_unclassified() {
+        val file = File(dir, "battery.json")
+        file.writeText(
+            "[{\"id\":\"b1\",\"vin\":\"VIN1\",\"timestamp\":1000,\"cranking\":9.4}]",
+            Charsets.UTF_8,
+        )
+        val list = BatteryStore(file).list()
+        assertEquals(1, list.size)
+        assertEquals(MeasurePhase.UNSET, list.first().phase)
     }
 }

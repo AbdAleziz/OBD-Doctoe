@@ -200,9 +200,13 @@ private fun FaultsMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onOpen: (Int
         NavCard(onClick = { onOpen(SUB_FREEZE) }) {
             Text(stringResource(R.string.freeze_card_title), fontSize = 22.sp, fontWeight = FontWeight.Medium, color = Ink.text)
             Spacer(Modifier.height(6.dp))
+            val frameCode = diag.freezeDtc
             Text(
-                if (diag.freeze.isEmpty()) stringResource(R.string.freeze_none)
-                else stringResource(R.string.freeze_values, diag.freeze.size),
+                when {
+                    frameCode != null -> stringResource(R.string.freeze_values_code, frameCode, diag.freeze.size)
+                    diag.freeze.isEmpty() -> stringResource(R.string.freeze_none)
+                    else -> stringResource(R.string.freeze_values, diag.freeze.size)
+                },
                 fontSize = 19.sp,
                 color = Ink.textDim,
             )
@@ -326,8 +330,19 @@ private fun FreezePage(vm: ObdViewModel, onOpenConnect: () -> Unit, onBack: () -
             NotConnectedCard(onOpenConnect)
         } else if (d.done) {
             Card {
+                // الكود الذي سجّل الإطار: بدونه لا يُعرف لأي عطل تخص هذه الظروف
+                val frameCode = d.freezeDtc
+                if (frameCode != null) {
+                    val frameTitle = remember(frameCode) { DtcDb.find(frameCode)?.title.orEmpty() }
+                    InfoRow(stringResource(R.string.freeze_trigger_code), frameCode, valueColor = Ink.warn, mono = true)
+                    if (frameTitle.isNotBlank()) {
+                        Text(frameTitle, fontSize = 15.sp, color = Ink.textDim, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                }
                 if (d.freeze.isEmpty()) {
-                    Text(stringResource(R.string.freeze_none), fontSize = 19.sp, color = Ink.text)
+                    if (frameCode == null) {
+                        Text(stringResource(R.string.freeze_none), fontSize = 19.sp, color = Ink.text)
+                    }
                 } else {
                     d.freeze.forEach { (p, v) ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
