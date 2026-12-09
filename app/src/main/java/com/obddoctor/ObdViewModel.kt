@@ -1078,10 +1078,13 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
         val maf = l[Pid.MAF]
         val rate = l[Pid.ECONOMY]
         val diesel = isDiesel()
-        val lph = if (maf != null) FuelCalc.litersPerHour(maf, diesel) else rate
+        // الديزل يعمل بخليط فقير متغيّر، فنسبة 14.5 لا تصلح: لا يُقدَّر استهلاكه من MAF أبداً،
+        // ويُستعمل معدل الضخ (PID 5E) فقط، وإن غاب فلا رقم بدل رقم مبالَغ فيه.
+        val mafUsable = if (diesel) null else maf
+        val lph = if (mafUsable != null) FuelCalc.litersPerHour(mafUsable, false) else rate
         val per100 = if (speed != null) {
             when {
-                maf != null -> FuelCalc.litersPer100km(maf, speed, diesel)
+                mafUsable != null -> FuelCalc.litersPer100km(mafUsable, speed, false)
                 lph != null -> FuelCalc.litersPer100kmFromRate(lph, speed)
                 else -> null
             }

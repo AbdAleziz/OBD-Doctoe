@@ -131,8 +131,10 @@ class PidFormulaTest {
 
     // ------------------------------------------------ الديزل
 
-    @Test fun `diesel particulate filter temperature uses the first two bytes`() {
-        assertEquals(397.6f, dec(Pid.DPF_TEMP, 0x11, 0x18)!!, 0.001f)
+    @Test fun `diesel particulate filter temperature skips the support byte`() {
+        // البايت A قناع دعم (مثل EGT): الحرارة من B وC. قبل الإصلاح كان A يدخل في الحساب.
+        val data = listOf(0x0F, 0x11, 0x18, 0, 0, 0, 0, 0, 0)
+        assertEquals(397.6f, Pid.DPF_TEMP.decode(data)!!, 0.001f)
     }
 
     @Test fun `absolute fuel rail pressure is ten times the two bytes`() {
@@ -229,9 +231,9 @@ class PidFormulaTest {
         assertFalse(Pid.RPM.inGroup(Group.TURBO))
     }
 
-    @Test fun `only the boost pressure pid is experimental so far`() {
+    @Test fun `only boost pressure and evap pressure pids are experimental so far`() {
         val experimental = Pid.entries.filter { !it.verified }.map { it.id }.toSet()
-        assertEquals(setOf("70"), experimental)
+        assertEquals(setOf("54", "70"), experimental)
     }
 
     @Test fun `the normal range is only claimed when it is known`() {

@@ -1,0 +1,13 @@
+# أي تعديل على هذه الملفات الحساسة يحتاج موافقة المالك.
+# يُفعَّل الإلزام من: Settings > Rules > protect-main > Require review from Code Owners
+/.github/               @AbdAleziz
+/scripts/               @AbdAleziz
+/RULES.md               @AbdAleziz
+/SECURITY.md            @AbdAleziz
+/LICENSE                @AbdAleziz
+/app/build.gradle.kts   @AbdAleziz
+/app/proguard-rules.pro @AbdAleziz
+/app/src/main/AndroidManifest.xml @AbdAleziz
+/gradle/wrapper/        @AbdAleziz
+/gradlew                @AbdAleziz
+/gradlew.bat            @AbdAleziz

@@ -554,7 +554,7 @@ enum class Pid(
     DPF_TEMP("7C", R.string.pid_dpf_temp,
         "°C", 2, -40f, 6513.5f, 1, Group.DIESEL,
         { b -> (b[0] * 256 + b[1]) / 10f - 40f },
-        pidBytes = 9, normal = 150f to 650f,
+        offset = 1, pidBytes = 9, normal = 150f to 650f,
     ),
     NOX_NTE("7D", R.string.pid_nox_nte,
         "", 1, 0f, 0f, 0, Group.DIESEL,
@@ -636,9 +636,17 @@ enum class Pid(
         "kPa", 2, 0f, 327.675f, 2, Group.FUEL_AIR,
         { b -> (b[0] * 256 + b[1]) / 200f },
     ),
+    /**
+     * PID 54: ضغط نظام التبخير.
+     *
+     * ⚠️ **غير موثّق (تجريبي):** بعض نسخ المرجع تعطي الصيغة «(256A+B) − 32767» (إزاحة)، بينما
+     * يطبّق الكود هنا تفسير «مُوقَّع بالمتمم الثنائي». القيم تختلف كثيراً (الخام 0x7FFF يعطي 0 بالأولى
+     * و32767 بالثانية). يبقى تجريبياً ولا يدخل في أي تحليل حتى يُطابَق مع نص SAE J1979 الرسمي.
+     */
     EVAP_PRESSURE("54", R.string.pid_evap_pressure,
         "Pa", 2, -32768f, 32767f, 0, Group.FUEL_AIR,
         { b -> val v = (b[0] shl 8) or b[1]; if (v >= 0x8000) (v - 0x10000).toFloat() else v.toFloat() },
+        verified = false,
     ),
 
     /** حجم الوقود المستهلك خلال الجلسة (بتر). */

@@ -111,8 +111,7 @@ fun ParamTile(
     val frac by animateFloatAsState(target, tween(300), label = "tile")
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Ink.surface)
+            .glass(RoundedCornerShape(18.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(label, fontSize = 13.sp, color = Ink.muted, maxLines = 1)
@@ -214,8 +213,7 @@ fun ArcGauge(
     val color = levelColor(level)
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Ink.surface)
+            .glass(RoundedCornerShape(18.dp))
             .padding(horizontal = 10.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -335,8 +333,7 @@ fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Ink.surface)
+            .glass(RoundedCornerShape(16.dp))
             .padding(14.dp),
         content = content,
     )

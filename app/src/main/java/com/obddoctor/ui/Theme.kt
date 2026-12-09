@@ -1,6 +1,13 @@
 package com.obddoctor.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,7 +36,21 @@ object Ink {
     val ok = Color(0xFF3FA34A)
     val warn = Color(0xFFD4A62A)
     val bad = Color(0xFFC0392B)
+
+    // ---- الطبقة الزجاجية (دمج تصميم «زجاجي» مع الكوكبيت) ----
+    val bgTop = Color(0xFF121A23)
+    val bgBottom = Color(0xFF090D12)
+    val glassFill = Color(0x1496BEE6)
+    val glassBorder = Color(0x17FFFFFF)
+    val navGlassTop = Color(0x4D8ECAE6)
+    val navGlassBottom = Color(0x294682C8)
+    val navBorder = Color(0x52FFFFFF)
+    val navActive = Color(0x38FFFFFF)
 }
+
+/** بطاقة زجاجية: تعبئة شفافة مزرقة + حدّ رفيع. */
+fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp)): Modifier =
+    this.clip(shape).background(Ink.glassFill, shape).border(1.dp, Ink.glassBorder, shape)
 
 val Mono = FontFamily.Monospace
 

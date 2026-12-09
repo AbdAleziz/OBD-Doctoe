@@ -2,6 +2,7 @@ package com.obddoctor.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -65,7 +67,7 @@ fun App(vm: ObdViewModel) {
 
     BackHandler(tab != Tab.STATUS) { tab = Tab.STATUS }
 
-    Box(Modifier.fillMaxSize().background(Ink.bg)) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.bgTop, Ink.bg, Ink.bgBottom)))) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
@@ -157,41 +159,41 @@ fun App(vm: ObdViewModel) {
 
 @Composable
 private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
+    // شريط عائم بزجاج أزرق شفاف (على طريقة iOS)
+    val shape = RoundedCornerShape(32.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Ink.navBg)
             .navigationBarsPadding()
-            .padding(top = 8.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Ink.navGlassTop, Ink.navGlassBottom)))
+            .border(1.dp, Ink.navBorder, shape)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Tab.entries.forEach { t ->
             val active = t == current
             Column(
                 Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (active) Ink.navActive else Color.Transparent)
                     .clickable { onSelect(t) }
-                    .padding(horizontal = 2.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (active) Ink.navPill else Color.Transparent)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        painterResource(t.icon),
-                        contentDescription = null,
-                        tint = if (active) Ink.text else Ink.muted,
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
+                Icon(
+                    painterResource(t.icon),
+                    contentDescription = null,
+                    tint = if (active) Color.White else Color.White.copy(alpha = 0.82f),
+                    modifier = Modifier.size(26.dp),
+                )
+                Spacer(Modifier.height(3.dp))
                 Text(
                     stringResource(t.label),
-                    fontSize = 12.sp,
-                    color = if (active) Ink.text else Ink.muted,
+                    fontSize = 11.sp,
+                    color = if (active) Color.White else Color.White.copy(alpha = 0.82f),
                     maxLines = 1,
                     fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                 )

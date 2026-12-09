@@ -45,6 +45,9 @@ jobs:
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$(( $(date +%s) / 60 ))" >> "$GITHUB_OUTPUT"
 
+      # يتحقق أن gradle-wrapper.jar هو الأصلي من Gradle (حماية من jar مُعدَّل)
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -65,16 +68,17 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
 
-      # اختياري: لو أضفت الأسرار KEYSTORE_BASE64 و KEYSTORE_PASSWORD و KEY_ALIAS و KEY_PASSWORD
-      # يُوقَّع الـ APK بمفتاحك، وإلا يُوقَّع بمفتاح debug ويبقى قابلاً للتثبيت.
-      - name: تجهيز مفتاح التوقيع (إن وُجد)
+      # التوقيع بمفتاح ثابت إلزامي: بدونه يُوقَّع بمفتاح debug مؤقت ولا يمكن التحديث فوق النسخة القديمة.
+      - name: تجهيز مفتاح التوقيع
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "أسرار التوقيع غير موجودة. أضف KEYSTORE_BASE64 و KEYSTORE_PASSWORD و KEY_ALIAS و KEY_PASSWORD" >&2
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: بناء الـ APK
         env:
