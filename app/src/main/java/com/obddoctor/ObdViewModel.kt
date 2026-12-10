@@ -41,6 +41,7 @@ import com.obddoctor.obd.DtcDb
 import com.obddoctor.obd.Ecu
 import com.obddoctor.obd.Elm327
 import com.obddoctor.obd.Pid
+import com.obddoctor.obd.RpmGaugeStyle
 import com.obddoctor.obd.VinDecoder
 import com.obddoctor.data.BatteryResult
 import com.obddoctor.data.BatteryStore
@@ -443,6 +444,14 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resetDash() = setDash(DashLayout.DEFAULT)
+
+    /** تصميم عداد الدورات في شاشة الحالة (كلاسيكي / الافتراضي / جديد)، محفوظ بين مرات التشغيل. */
+    val rpmStyle = MutableStateFlow(RpmGaugeStyle.decode(prefs.getString("rpm_style", null)))
+
+    fun setRpmStyle(style: RpmGaugeStyle) {
+        rpmStyle.value = style
+        runCatching { prefs.edit().putString("rpm_style", style.code).apply() }
+    }
 
     /** الحساسات التي اختارها المستخدم لشاشة الحساسات (محفوظة بين مرات التشغيل). */
     val sensorSel = MutableStateFlow(
@@ -881,6 +890,9 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                         val wanted = HashSet<Pid>().apply {
                             dash.value.forEach { add(it.pid) }
                             addAll(sensorSel.value)
+                            // عداد الدورات الكبير في شاشة الحالة يحتاج هذه الأربعة دائماً،
+                            // حتى لو أزالها الفني من العدادات أو من الحساسات المختارة
+                            add(Pid.RPM); add(Pid.SPEED); add(Pid.LOAD); add(Pid.THROTTLE)
                             add(Pid.DIST_CLEAR); add(Pid.RUNTIME_CLEAR)
                             // نوع الوقود (51): نحتاجه لمعرفة الديزل وحساب الاستهلاك
                             add(Pid.FUEL_TYPE)

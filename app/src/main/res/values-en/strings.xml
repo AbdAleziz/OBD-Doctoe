@@ -1120,4 +1120,15 @@
     <string name="bkr_encrypt_hint">The file contains customer data: encryption is recommended</string>
     <string name="rem_notify_channel">Workshop reminders</string>
     <string name="rem_notify_text">You have %1$s reminders due</string>
+    <string name="rpm_style_classic">Classic</string>
+    <string name="rpm_style_default">Default</string>
+    <string name="rpm_style_new">New</string>
+    <string name="rpm_unit">RPM</string>
+    <string name="rpm_scale_classic">× 1000 RPM</string>
+    <string name="rpm_stat_throttle">Throttle (%)</string>
+    <string name="rpm_stat_load">Engine load (%)</string>
+    <string name="rpm_zone_normal">Normal</string>
+    <string name="rpm_zone_high">High</string>
+    <string name="rpm_zone_red">Redline</string>
+    <string name="rpm_hero_cd">Engine speed gauge: %1$s. Tap to change style</string>
 </resources>

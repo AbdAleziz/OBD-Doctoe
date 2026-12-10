@@ -1122,4 +1122,15 @@
     <string name="bkr_encrypt_hint">الملف يحوي بيانات الزبائن: التشفير موصى به</string>
     <string name="rem_notify_channel">تذكيرات الورشة</string>
     <string name="rem_notify_text">لديك %1$s تذكير مستحق</string>
+    <string name="rpm_style_classic">كلاسيكي</string>
+    <string name="rpm_style_default">الافتراضي</string>
+    <string name="rpm_style_new">جديد</string>
+    <string name="rpm_unit">دورة / دقيقة</string>
+    <string name="rpm_scale_classic">× 1000 دورة / دقيقة</string>
+    <string name="rpm_stat_throttle">الخانق (%)</string>
+    <string name="rpm_stat_load">حمل المحرك (%)</string>
+    <string name="rpm_zone_normal">عادي</string>
+    <string name="rpm_zone_high">مرتفع</string>
+    <string name="rpm_zone_red">منطقة حمراء</string>
+    <string name="rpm_hero_cd">عداد دورات المحرك: %1$s. المس لتبديل التصميم</string>
 </resources>

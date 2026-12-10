@@ -83,6 +83,7 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
     val protocol by vm.protocolName.collectAsStateWithLifecycle()
     val supportedCount by vm.supportedCount.collectAsStateWithLifecycle()
     val alerts by vm.alerts.collectAsStateWithLifecycle()
+    val rpmStyle by vm.rpmStyle.collectAsStateWithLifecycle()
     // نخفي ما أعلنت السيارة أنها لا تدعمه بدل عرض بطاقات فارغة دائماً
     val items = allItems.filter { avail[it.pid] != PidState.UNSUPPORTED }
     val hiddenCount = allItems.size - items.size
@@ -198,6 +199,20 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
             }
         }
 
+        // عداد الدورات الكبير: القيم الأربع تُقرأ دائماً (انظر ObdViewModel)، ويظهر بعد الاتصال فقط
+        if (conn is Conn.Connected) {
+            RpmHero(
+                rpm = live[Pid.RPM],
+                throttle = live[Pid.THROTTLE],
+                load = live[Pid.LOAD],
+                speed = displayValue(Pid.SPEED, live[Pid.SPEED], prefs),
+                speedUnit = displayUnit(Pid.SPEED, prefs),
+                style = rpmStyle,
+                onStyleChange = vm::setRpmStyle,
+                modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
+            )
+        }
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SectionTitle(stringResource(R.string.status_section_main), Modifier.weight(1f))
             TextButton(onClick = onCustomize) {
@@ -209,7 +224,10 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
         fun unitOf(p: Pid): String = displayUnit(p, prefs)
 
         // العدادات الكبيرة: عدادان جنباً إلى جنب بنفس الحجم
-        val gauges = items.filter { it.kind == WidgetKind.GAUGE && DashLayout.gaugeRange(it.pid, prefs) != null }
+        // الدورات والسرعة تظهران في بطاقة العداد الكبيرة أعلاه، فلا تتكرران هنا (الإعدادات المحفوظة لا تتغير)
+        val heroCovered = if (conn is Conn.Connected) setOf(Pid.RPM, Pid.SPEED) else emptySet()
+        val shown = items.filter { it.pid !in heroCovered }
+        val gauges = shown.filter { it.kind == WidgetKind.GAUGE && DashLayout.gaugeRange(it.pid, prefs) != null }
         gauges.chunked(2).forEach { row ->
             Row(
                 Modifier.padding(bottom = 10.dp),
@@ -236,7 +254,7 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
         // بقية القراءات: مجمّعة حسب النوع (المحرك، الوقود، الكهرباء...) بعنوان لكل مجموعة
         // (بالمجموعة الأساسية فقط: المجموعة الإضافية تخص شاشة الحساسات،
         //  وتكرار الحساس في لوحة الحالة يربك الفني)
-        val tiles = items.filter { it !in gauges }
+        val tiles = shown.filter { it !in gauges }
         Group.entries.forEach { group ->
             val inGroup = tiles.filter { it.pid.group == group }
             if (inGroup.isEmpty()) return@forEach
