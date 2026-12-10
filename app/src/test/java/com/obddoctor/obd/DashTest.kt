@@ -16,6 +16,11 @@ class DashTest {
         assertEquals(0.8f, frac, 0.001f)
     }
 
+    @Test fun `the voltage gauge widens for a 24V system`() {
+        assertEquals(8f to 16f, DashLayout.liveRange(Pid.VOLTS, 14f))
+        assertEquals(16f to 32f, DashLayout.liveRange(Pid.VOLTS, 27.5f))
+    }
+
     @Test fun `a small rail pressure keeps the gauge readable`() {
         // 1,000 kPa: الدرجة 50 بار تكفي فلا يكاد القوس يُرى
         val r = DashLayout.liveRange(Pid.RAIL_PRESSURE, 1_000f)!!

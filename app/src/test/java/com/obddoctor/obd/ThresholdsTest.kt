@@ -28,6 +28,16 @@ class ThresholdsTest {
         assertEquals(Level.BAD, levelOf(Pid.VOLTS, 16f, t))
     }
 
+    @Test fun `a 24V system is judged by half its voltage`() {
+        val t = Thresholds()
+        assertEquals(Level.OK, levelOf(Pid.VOLTS, 27.5f, t))
+        assertEquals(Level.WARN, levelOf(Pid.VOLTS, 30f, t))
+        assertEquals(Level.BAD, levelOf(Pid.VOLTS, 31.5f, t))
+        assertEquals(Level.BAD, levelOf(Pid.VOLTS, 21f, t))
+        // نظام 12V بشاحن معطوب يبقى خطراً: 18V لا تُفسَّر على أنها 24V
+        assertEquals(Level.BAD, levelOf(Pid.VOLTS, 18f, t))
+    }
+
     @Test fun `the default thresholds keep the old behaviour`() {
         assertEquals(Level.WARN, levelOf(Pid.COOLANT, 108f))
         assertEquals(Level.BAD, levelOf(Pid.COOLANT, 120f))

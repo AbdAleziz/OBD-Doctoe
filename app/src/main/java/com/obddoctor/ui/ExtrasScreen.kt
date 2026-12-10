@@ -5,11 +5,15 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +37,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -85,7 +92,52 @@ private fun ChoiceRow(
     }
 }
 
-/** صفّ إعدادات وحدة واحدة: اسم البُعد ثم القياسان. */
+/** خانة اختيار داخل جدول الوحدات: المختارة بلون وخلفية خفيفة والأخرى باهتة. */
+@Composable
+private fun UnitCell(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .fillMaxHeight()
+            .background(if (on) Ink.accent.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            fontSize = 13.sp,
+            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+            color = if (on) Ink.accent else Ink.textDim,
+        )
+    }
+}
+
+/** صفّ واحد في جدول الوحدات: اسم البُعد ثم خانتا (متري | إمبراطوري) بينهما خطوط فاصلة. */
+@Composable
+private fun UnitTableRow(
+    label: String,
+    metric: String,
+    imperial: String,
+    metricOn: Boolean,
+    header: Boolean = false,
+    onMetric: () -> Unit,
+    onImperial: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            fontSize = 13.sp,
+            fontWeight = if (header) FontWeight.Medium else FontWeight.Normal,
+            color = if (header) Ink.muted else Ink.text,
+            modifier = Modifier.weight(1.1f).padding(horizontal = 10.dp),
+        )
+        Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.line))
+        UnitCell(metric, metricOn, Modifier.weight(1f), onMetric)
+        Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.line))
+        UnitCell(imperial, !metricOn, Modifier.weight(1f), onImperial)
+    }
+}
+
+/** صفّ إعدادات وحدة واحدة داخل الجدول. */
 @Composable
 private fun UnitRow(
     label: String,
@@ -93,17 +145,14 @@ private fun UnitRow(
     prefs: UnitPrefs,
     onChange: (UnitSet) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 14.sp, color = Ink.text, modifier = Modifier.weight(1f))
-        val metric = Units.unit(dimension, UnitPrefs(), "")
-        val imperial = Units.unit(dimension, UnitPrefs().all(UnitSet.IMPERIAL), "")
-        val metricOn = prefs.forDimension(dimension) == UnitSet.METRIC
-        ChoiceRow(
-            metric, imperial, metricOn,
-            onLeft = { onChange(UnitSet.METRIC) },
-            onRight = { onChange(UnitSet.IMPERIAL) },
-        )
-    }
+    UnitTableRow(
+        label = label,
+        metric = Units.unit(dimension, UnitPrefs(), ""),
+        imperial = Units.unit(dimension, UnitPrefs().all(UnitSet.IMPERIAL), ""),
+        metricOn = prefs.forDimension(dimension) == UnitSet.METRIC,
+        onMetric = { onChange(UnitSet.METRIC) },
+        onImperial = { onChange(UnitSet.IMPERIAL) },
+    )
 }
 
 /** زرّ ± لتعديل حدّ رقمي. الخانات العشرية تتبع حجم الخطوة فتظهر كل ضغطة. */
@@ -278,29 +327,45 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
 
         // ---------------- الوحدات ----------------
         SectionTitle(stringResource(R.string.extra_units))
-        Card {
-            ChoiceRow(
-                stringResource(R.string.extra_units_metric),
-                stringResource(R.string.extra_units_imperial),
-                prefs.speed == UnitSet.METRIC && prefs.temperature == UnitSet.METRIC &&
-                    prefs.pressure == UnitSet.METRIC && prefs.fuel == UnitSet.METRIC &&
-                    prefs.volume == UnitSet.METRIC,
-                onLeft = { vm.setAllUnits(UnitSet.METRIC) },
-                onRight = { vm.setAllUnits(UnitSet.IMPERIAL) },
-            )
-            HorizontalDivider(color = Ink.line, modifier = Modifier.padding(vertical = 6.dp))
+        val allMetric = prefs.speed == UnitSet.METRIC && prefs.temperature == UnitSet.METRIC &&
+            prefs.pressure == UnitSet.METRIC && prefs.fuel == UnitSet.METRIC &&
+            prefs.volume == UnitSet.METRIC
+        val tableShape = RoundedCornerShape(10.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(tableShape)
+                .border(1.dp, Ink.line, tableShape),
+        ) {
+            // الصف الأول يضبط كل الوحدات دفعة واحدة
+            Box(Modifier.background(Ink.surfaceHigh.copy(alpha = 0.35f))) {
+                UnitTableRow(
+                    label = stringResource(R.string.extra_unit_all),
+                    metric = stringResource(R.string.extra_units_metric),
+                    imperial = stringResource(R.string.extra_units_imperial),
+                    metricOn = allMetric,
+                    header = true,
+                    onMetric = { vm.setAllUnits(UnitSet.METRIC) },
+                    onImperial = { vm.setAllUnits(UnitSet.IMPERIAL) },
+                )
+            }
+            HorizontalDivider(color = Ink.line)
             UnitRow(stringResource(R.string.extra_unit_speed), Dimension.SPEED, prefs) {
                 vm.setUnit(Dimension.SPEED, it)
             }
+            HorizontalDivider(color = Ink.line)
             UnitRow(stringResource(R.string.extra_unit_temp), Dimension.TEMPERATURE, prefs) {
                 vm.setUnit(Dimension.TEMPERATURE, it)
             }
+            HorizontalDivider(color = Ink.line)
             UnitRow(stringResource(R.string.extra_unit_pressure), Dimension.PRESSURE, prefs) {
                 vm.setUnit(Dimension.PRESSURE, it)
             }
+            HorizontalDivider(color = Ink.line)
             UnitRow(stringResource(R.string.extra_unit_fuel), Dimension.FUEL_PER_DISTANCE, prefs) {
                 vm.setUnit(Dimension.FUEL_PER_DISTANCE, it)
             }
+            HorizontalDivider(color = Ink.line)
             UnitRow(stringResource(R.string.extra_unit_volume), Dimension.VOLUME, prefs) {
                 vm.setUnit(Dimension.VOLUME, it)
             }
@@ -516,6 +581,12 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                     ),
                 )
             }
+            Text(
+                stringResource(R.string.extra_demo_warn),
+                fontSize = 12.sp,
+                color = Ink.warn,
+                modifier = Modifier.padding(top = 10.dp),
+            )
         }
 
         // ------------------------------------------- قائمة الفحص الفني

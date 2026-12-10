@@ -137,6 +137,7 @@ class Elm327Test {
             Triple(Pid.SHORT_TRIM, "00", -100f),
             Triple(Pid.MAF, "0190", 4.0f),           // 400 ÷ 100
             Triple(Pid.VOLTS, "3A98", 15.0f),        // 15000 ÷ 1000
+            Triple(Pid.VOLTS, "6B6C", 27.5f),        // نظام 24V: 27500 ÷ 1000
             Triple(Pid.FUEL_PRESSURE, "80", 384f),   // 128 × 3
             Triple(Pid.ECONOMY, "0064", 5.0f),       // 100 ÷ 20
         )
@@ -148,7 +149,7 @@ class Elm327Test {
     }
 
     @Test fun `values outside sane limits are rejected but raw hex is kept as evidence`() {
-        val volts = FakeElm().apply { pidData["42"] = "4E20" }     // 20.0V > 16V
+        val volts = FakeElm().apply { pidData["42"] = "9C40" }     // 40.0V > 32V
         val (v1, raw1) = runBlocking { elmFor(volts).readPidRaw(Pid.VOLTS) }
         assertNull(v1)
         assertEquals("41424E20", raw1)

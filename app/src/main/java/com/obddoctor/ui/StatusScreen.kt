@@ -330,6 +330,8 @@ private fun DashEditor(vm: ObdViewModel, onDone: () -> Unit) {
     var dragPid by remember { mutableStateOf<Pid?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(saved) { if (dragPid == null) work = saved }
+    // لقطة من الترتيب وقت فتح الشاشة: «إلغاء» يرجع إليها لأن كل تعديل (سحب/حذف/إضافة) يُحفظ فوراً
+    val original = remember { saved }
 
     val rowHeight = 64.dp
     val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
@@ -354,6 +356,14 @@ private fun DashEditor(vm: ObdViewModel, onDone: () -> Unit) {
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f).padding(vertical = 14.dp),
             )
+            OutlinedButton(
+                onClick = {
+                    vm.setDash(original)
+                    onDone()
+                },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+            ) { Text(stringResource(R.string.cancel), fontSize = 15.sp, color = Ink.textDim) }
+            Spacer(Modifier.width(8.dp))
             Button(
                 onClick = onDone,
                 colors = ButtonDefaults.buttonColors(containerColor = Ink.accent, contentColor = Ink.bg),

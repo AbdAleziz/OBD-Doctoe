@@ -6,6 +6,9 @@ enum class WidgetKind { GAUGE, TILE }
 /** مستوى القراءة للتلوين: طبيعي / تحذير / خطر. */
 enum class Level { OK, WARN, BAD }
 
+/** أدنى جهد يُعدّ معه النظام 24 فولت لا 12 (فوقه لا يصح أن يكون نظام 12V). */
+const val SYSTEM_24V_MIN = 19f
+
 /**
  * يحكم على قراءة واحدة بالحدود التي يختارها المستخدم (الحدود الافتراضية حين لم يغيّرها).
  * القيمة المفقودة تُعد طبيعية.
@@ -22,8 +25,11 @@ fun levelOf(pid: Pid, v: Float?, t: Thresholds = Thresholds()): Level {
         Pid.INTAKE_TEMP -> if (v > t.intakeTempBad) Level.BAD else if (v > t.intakeTempWarn) Level.WARN else Level.OK
         Pid.LOAD -> if (v > 95f) Level.WARN else Level.OK
         Pid.VOLTS -> {
-            if (v < t.voltsLowBad || v > t.voltsHighBad) Level.BAD
-            else if (v < t.voltsLowWarn || v > t.voltsHighWarn) Level.WARN
+            // الحدود مضبوطة لنظام 12 فولت. فوق 19V لا يكون النظام 12V أصلاً (الشاحن المعطوب لا يتجاوز ذلك)،
+            // فهو نظام 24V (شاحنات وباصات): نقيس بنصف القيمة حتى لا تظهر البطارية السليمة 27V «خطراً».
+            val x = if (v > SYSTEM_24V_MIN) v / 2f else v
+            if (x < t.voltsLowBad || x > t.voltsHighBad) Level.BAD
+            else if (x < t.voltsLowWarn || x > t.voltsHighWarn) Level.WARN
             else Level.OK
         }
         Pid.SHORT_TRIM, Pid.LONG_TRIM -> {
@@ -126,6 +132,7 @@ object DashLayout {
      */
     fun liveRange(pid: Pid, current: Float?, prefs: UnitPrefs = UnitPrefs()): Pair<Float, Float>? {
         val base = gaugeRange(pid, prefs) ?: return null
+        if (pid == Pid.VOLTS && current != null && current > SYSTEM_24V_MIN) return 16f to 32f
         if (pid != Pid.RAIL_PRESSURE || current == null || !current.isFinite()) return base
         val max = RAIL_PRESSURE_STEPS.firstOrNull { current <= it * RAIL_PRESSURE_HEADROOM }
             ?: Pid.RAIL_PRESSURE.max

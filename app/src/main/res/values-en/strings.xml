@@ -1135,7 +1135,7 @@
     <!-- App look: picked on first launch and changed from More -->
     <string name="look_title">Appearance</string>
     <string name="look_choose_title">Choose the app look</string>
-    <string name="look_choose_sub">You can change it any time from More → Appearance.</string>
+    <string name="look_choose_sub">Scroll down to see all three looks in full detail, then tap the one you like. You can change it any time from More → Appearance.</string>
     <string name="look_start">Start</string>
     <string name="look_glass">Glass</string>
     <string name="look_glass_desc">The current design: translucent glass cards.</string>
@@ -1151,4 +1151,29 @@
     <string name="look_stat_throttle">Throttle (%)</string>
     <string name="look_dtc_pending">Pending code %1$s</string>
     <string name="look_dtc_stored">Fault code %1$s</string>
+
+    <!-- First-run look previews -->
+    <string name="look_prev_car">Toyota Camry</string>
+    <string name="look_prev_car_year">Toyota Camry 2018</string>
+    <string name="look_prev_meta">2.5 L · Petrol</string>
+    <string name="look_prev_meta_long">2018 · 2.5 L · Petrol</string>
+    <string name="look_prev_rpm_unit">rev / min</string>
+    <string name="look_prev_ok">Healthy</string>
+    <string name="look_prev_sensors">21 sensors supported</string>
+    <string name="look_prev_battery">Battery</string>
+    <string name="look_prev_dtc_title">Pending code P0171</string>
+    <string name="look_prev_dtc_desc">Lean fuel mixture · tap for details</string>
+    <string name="look_pick">Choose this look</string>
+    <string name="look_picked">Selected look</string>
+    <string name="look_glass_f1">Translucent glass cards over a gradient background</string>
+    <string name="look_glass_f2">Wide-arc RPM dial with large numbers</string>
+    <string name="look_glass_f3">Shows every status item exactly as you arranged it</string>
+    <string name="look_cockpit_f1">Segmented RPM dial with a red zone</string>
+    <string name="look_cockpit_f2">Car card with its health and protocol</string>
+    <string name="look_cockpit_f3">Closest to your current look</string>
+    <string name="look_sunset_f1">Segmented RPM bar with a red zone</string>
+    <string name="look_sunset_f2">Trouble-code alert stands out in a warm color</string>
+    <string name="look_sunset_f3">Lively and eye-catching</string>
+    <string name="extra_unit_all">All</string>
+    <string name="extra_demo_warn">Warning: this mode shows fake numbers (RPM, temperature, battery…), not readings from your car. It is only for previewing the app without a car. Turn it off before diagnosing a real car so you don\'t rely on wrong readings.</string>
 </resources>

@@ -1137,7 +1137,7 @@
     <!-- مظهر التطبيق: اختيار الشكل عند أول تشغيل ومن إضافات -->
     <string name="look_title">المظهر</string>
     <string name="look_choose_title">اختر شكل التطبيق</string>
-    <string name="look_choose_sub">تقدر تغيّره بأي وقت من «إضافات» ← «المظهر».</string>
+    <string name="look_choose_sub">مرّر لأسفل وشوف الأشكال الثلاثة بكل تفاصيلها، واضغط على الشكل اللي يعجبك. تقدر تغيّره بأي وقت من «إضافات» ← «المظهر».</string>
     <string name="look_start">ابدأ</string>
     <string name="look_glass">زجاجي</string>
     <string name="look_glass_desc">التصميم الحالي: بطاقات زجاجية شفافة.</string>
@@ -1153,4 +1153,29 @@
     <string name="look_stat_throttle">الخانق (%)</string>
     <string name="look_dtc_pending">كود قيد الانتظار %1$s</string>
     <string name="look_dtc_stored">كود عطل %1$s</string>
+
+    <!-- معاينة الأشكال عند أول تشغيل -->
+    <string name="look_prev_car">تويوتا كامري</string>
+    <string name="look_prev_car_year">تويوتا كامري 2018</string>
+    <string name="look_prev_meta">2.5 لتر · بنزين</string>
+    <string name="look_prev_meta_long">2018 · 2.5 لتر · بنزين</string>
+    <string name="look_prev_rpm_unit">دورة / دقيقة</string>
+    <string name="look_prev_ok">سليمة</string>
+    <string name="look_prev_sensors">21 حساس مدعوم</string>
+    <string name="look_prev_battery">البطارية</string>
+    <string name="look_prev_dtc_title">كود قيد الانتظار P0171</string>
+    <string name="look_prev_dtc_desc">خليط وقود فقير · اضغط للتفاصيل</string>
+    <string name="look_pick">اختر هذا الشكل</string>
+    <string name="look_picked">الشكل المختار</string>
+    <string name="look_glass_f1">بطاقات زجاجية شفافة فوق خلفية متدرجة</string>
+    <string name="look_glass_f2">عدّاد دورات بقوس عريض وأرقام كبيرة</string>
+    <string name="look_glass_f3">يعرض كل عناصر شاشة الحالة كما خصّصتها</string>
+    <string name="look_cockpit_f1">عدّاد دورات مقسّم ومنطقة حمراء</string>
+    <string name="look_cockpit_f2">بطاقة سيارة بحالتها وبروتوكولها</string>
+    <string name="look_cockpit_f3">أقل تغيير على شكلك الحالي</string>
+    <string name="look_sunset_f1">شريط دورات مقسّم بمنطقة حمراء</string>
+    <string name="look_sunset_f2">تنبيه الكود بارز بلون دافئ</string>
+    <string name="look_sunset_f3">حيوي وملفت</string>
+    <string name="extra_unit_all">الكل</string>
+    <string name="extra_demo_warn">تنبيه: هذا الوضع يعرض أرقاماً وهمية (دورات، حرارة، بطارية…) وليست من سيارتك. الغرض منه فقط تجربة شكل التطبيق بدون سيارة. أطفئه قبل فحص سيارة حقيقية حتى لا تعتمد على قراءات غير صحيحة.</string>
 </resources>

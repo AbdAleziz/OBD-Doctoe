@@ -111,7 +111,7 @@ enum class Pid(
         Dimension.PRESSURE, alsoIn = listOf(Group.ENGINE)),
     TIMING("0E", R.string.pid_timing, "°", 1, -64f, 64f, 1, Group.ENGINE, { b -> b[0] / 2f - 64f }),
     RUNTIME("1F", R.string.pid_runtime, "s", 2, 0f, 65535f, 0, Group.ENGINE, { b -> (b[0] * 256 + b[1]).toFloat() }),
-    VOLTS("42", R.string.pid_volts, "V", 2, 0f, 16f, 2, Group.ELECTRIC, { b -> (b[0] * 256 + b[1]) / 1000f }),
+    VOLTS("42", R.string.pid_volts, "V", 2, 0f, 32f, 2, Group.ELECTRIC, { b -> (b[0] * 256 + b[1]) / 1000f }),
     AMBIENT("46", R.string.pid_ambient, "°C", 1, -40f, 100f, 1, Group.ENGINE, { b -> (b[0] - 40).toFloat() }, Dimension.TEMPERATURE),
     FUEL_LEVEL("2F", R.string.pid_fuel_level, "%", 1, 0f, 100f, 1, Group.FUEL, { b -> b[0] * 100f / 255f }),
     /**
