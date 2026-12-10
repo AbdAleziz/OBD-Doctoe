@@ -53,8 +53,22 @@ enum class Tab(val title: Int, val label: Int, val icon: Int) {
     EXTRA(R.string.title_extra, R.string.tab_extra, R.drawable.ic_extras),
 }
 
+/**
+ * نقطة الدخول: عند أول تشغيل (لم يُختر شكل بعد) تظهر شاشة اختيار الشكل،
+ * وبعدها يُفتح التطبيق مباشرة بالشكل المحفوظ. التبديل لاحقاً من «إضافات ← المظهر».
+ */
 @Composable
 fun App(vm: ObdViewModel) {
+    val look by vm.look.collectAsStateWithLifecycle()
+    if (look == null) {
+        LookChooser(onPick = vm::setLook)
+    } else {
+        MainShell(vm)
+    }
+}
+
+@Composable
+private fun MainShell(vm: ObdViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.STATUS) }
     val ecu by vm.ecu.collectAsStateWithLifecycle()
     var showConnect by rememberSaveable { mutableStateOf(false) }

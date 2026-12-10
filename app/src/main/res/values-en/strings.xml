@@ -1131,4 +1131,24 @@
     <string name="rpm_zone_high">High</string>
     <string name="rpm_zone_red">Redline</string>
     <string name="rpm_hero_cd">Engine speed gauge: %1$s. Tap to change style</string>
+
+    <!-- App look: picked on first launch and changed from More -->
+    <string name="look_title">Appearance</string>
+    <string name="look_choose_title">Choose the app look</string>
+    <string name="look_choose_sub">You can change it any time from More → Appearance.</string>
+    <string name="look_start">Start</string>
+    <string name="look_glass">Glass</string>
+    <string name="look_glass_desc">The current design: translucent glass cards.</string>
+    <string name="look_cockpit">Cockpit</string>
+    <string name="look_cockpit_desc">Cleaner dark look with a tick-mark RPM dial and red zone.</string>
+    <string name="look_sunset">Sunset</string>
+    <string name="look_sunset_desc">Warm purple-to-orange gradient with a horizontal RPM bar.</string>
+    <string name="look_selected_cd">Selected</string>
+    <string name="look_rpm_cd">Engine speed gauge: %1$s</string>
+    <string name="look_chip_sensors">%1$d sensors supported</string>
+    <string name="look_stat_zone">RPM zone</string>
+    <string name="look_stat_speed">Speed</string>
+    <string name="look_stat_throttle">Throttle (%)</string>
+    <string name="look_dtc_pending">Pending code %1$s</string>
+    <string name="look_dtc_stored">Fault code %1$s</string>
 </resources>

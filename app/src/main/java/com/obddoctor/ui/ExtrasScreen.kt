@@ -45,6 +45,7 @@ import com.obddoctor.LocalePrefs
 import com.obddoctor.ObdViewModel
 import com.obddoctor.R
 import com.obddoctor.data.BackupReminderState
+import com.obddoctor.obd.AppLook
 import com.obddoctor.obd.Dimension
 import com.obddoctor.obd.Pid
 import com.obddoctor.obd.Thresholds
@@ -474,6 +475,11 @@ fun ExtrasScreen(vm: ObdViewModel, onOpenConnect: () -> Unit) {
                 }
             }
         }
+
+        // ---------------- المظهر ----------------
+        SectionTitle(stringResource(R.string.look_title))
+        val currentLook by vm.look.collectAsStateWithLifecycle()
+        LookSettings(currentLook ?: AppLook.GLASS, onSelect = vm::setLook)
 
         // ---------------- اللغة ----------------
         SectionTitle(stringResource(R.string.extra_language))

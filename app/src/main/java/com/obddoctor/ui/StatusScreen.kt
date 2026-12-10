@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +52,7 @@ import com.obddoctor.Conn
 import com.obddoctor.ObdViewModel
 import com.obddoctor.PidState
 import com.obddoctor.R
+import com.obddoctor.obd.AppLook
 import com.obddoctor.obd.DashItem
 import com.obddoctor.obd.DashLayout
 import com.obddoctor.obd.Level
@@ -84,6 +86,8 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
     val supportedCount by vm.supportedCount.collectAsStateWithLifecycle()
     val alerts by vm.alerts.collectAsStateWithLifecycle()
     val rpmStyle by vm.rpmStyle.collectAsStateWithLifecycle()
+    val faultUi by vm.faults.collectAsStateWithLifecycle()
+    val look = LookState.current
     // نخفي ما أعلنت السيارة أنها لا تدعمه بدل عرض بطاقات فارغة دائماً
     val items = allItems.filter { avail[it.pid] != PidState.UNSUPPORTED }
     val hiddenCount = allItems.size - items.size
@@ -152,65 +156,92 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
             }
         }
 
+        // بطاقة السيارة: كل شكل له تصميمه (الزجاجي هو الأصلي)
         if (conn is Conn.Connected && (car != null || protocol != null)) {
-            Card(Modifier.padding(top = 6.dp)) {
-                Text(
-                    car?.title ?: stringResource(R.string.car_unknown),
-                    fontSize = 18.sp,
-                    color = Ink.text,
-                    fontWeight = FontWeight.Medium,
-                )
-                val details = listOfNotNull(
-                    car?.engine,
-                    car?.fuel,
-                    car?.country,
-                ).joinToString(" • ")
-                if (details.isNotEmpty()) {
-                    Text(details, fontSize = 13.sp, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
-                }
-                car?.let {
-                    Text(it.vin, fontSize = 12.sp, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
-                    if (!it.online) {
+            when (look) {
+                AppLook.GLASS -> {
+                    Card(Modifier.padding(top = 6.dp)) {
                         Text(
-                            stringResource(R.string.car_model_offline),
-                            fontSize = 12.sp,
-                            color = Ink.muted,
-                            modifier = Modifier.padding(top = 2.dp),
+                            car?.title ?: stringResource(R.string.car_unknown),
+                            fontSize = 18.sp,
+                            color = Ink.text,
+                            fontWeight = FontWeight.Medium,
                         )
+                        val details = listOfNotNull(
+                            car?.engine,
+                            car?.fuel,
+                            car?.country,
+                        ).joinToString(" • ")
+                        if (details.isNotEmpty()) {
+                            Text(details, fontSize = 13.sp, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        car?.let {
+                            Text(it.vin, fontSize = 12.sp, color = Ink.muted, modifier = Modifier.padding(top = 4.dp))
+                            if (!it.online) {
+                                Text(
+                                    stringResource(R.string.car_model_offline),
+                                    fontSize = 12.sp,
+                                    color = Ink.muted,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                        }
+                        protocol?.let {
+                            Text(
+                                stringResource(R.string.car_protocol, it),
+                                fontSize = 12.sp,
+                                color = Ink.muted,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                        supportedCount?.let {
+                            Text(
+                                stringResource(R.string.car_supported, it) +
+                                    if (hiddenCount > 0) " " + stringResource(R.string.car_hidden, hiddenCount) else "",
+                                fontSize = 12.sp,
+                                color = Ink.muted,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
                     }
                 }
-                protocol?.let {
-                    Text(
-                        stringResource(R.string.car_protocol, it),
-                        fontSize = 12.sp,
-                        color = Ink.muted,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-                supportedCount?.let {
-                    Text(
-                        stringResource(R.string.car_supported, it) +
-                            if (hiddenCount > 0) " " + stringResource(R.string.car_hidden, hiddenCount) else "",
-                        fontSize = 12.sp,
-                        color = Ink.muted,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
+                AppLook.COCKPIT -> CockpitCarCard(car, protocol, supportedCount)
+                AppLook.SUNSET -> SunsetCarHeader(car)
             }
         }
 
         // عداد الدورات الكبير: القيم الأربع تُقرأ دائماً (انظر ObdViewModel)، ويظهر بعد الاتصال فقط
         if (conn is Conn.Connected) {
-            RpmHero(
-                rpm = live[Pid.RPM],
-                throttle = live[Pid.THROTTLE],
-                load = live[Pid.LOAD],
-                speed = displayValue(Pid.SPEED, live[Pid.SPEED], prefs),
-                speedUnit = displayUnit(Pid.SPEED, prefs),
-                style = rpmStyle,
-                onStyleChange = vm::setRpmStyle,
-                modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
-            )
+            when (look) {
+                AppLook.GLASS -> RpmHero(
+                    rpm = live[Pid.RPM],
+                    throttle = live[Pid.THROTTLE],
+                    load = live[Pid.LOAD],
+                    speed = displayValue(Pid.SPEED, live[Pid.SPEED], prefs),
+                    speedUnit = displayUnit(Pid.SPEED, prefs),
+                    style = rpmStyle,
+                    onStyleChange = vm::setRpmStyle,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
+                )
+                AppLook.COCKPIT -> {
+                    CockpitHero(
+                        rpm = live[Pid.RPM],
+                        throttle = live[Pid.THROTTLE],
+                        speed = displayValue(Pid.SPEED, live[Pid.SPEED], prefs),
+                        speedUnit = displayUnit(Pid.SPEED, prefs),
+                        modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
+                    )
+                    KeyTiles(look, live, avail, prefs, thresholds)
+                }
+                AppLook.SUNSET -> {
+                    SunsetHero(live[Pid.RPM], Modifier.padding(top = 10.dp, bottom = 10.dp))
+                    KeyTiles(look, live, avail, prefs, thresholds)
+                    // آخر كود محفوظ من فحص الأعطال (يظهر بعد قراءة الأكواد من تبويب «الأكواد»)
+                    faultUi.items.firstOrNull()?.let {
+                        SunsetDtcBanner(it, Modifier.padding(bottom = 10.dp))
+                    }
+                }
+            }
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -225,7 +256,8 @@ private fun StatusMain(vm: ObdViewModel, onOpenConnect: () -> Unit, onCustomize:
 
         // العدادات الكبيرة: عدادان جنباً إلى جنب بنفس الحجم
         // الدورات والسرعة تظهران في بطاقة العداد الكبيرة أعلاه، فلا تتكرران هنا (الإعدادات المحفوظة لا تتغير)
-        val heroCovered = if (conn is Conn.Connected) setOf(Pid.RPM, Pid.SPEED) else emptySet()
+        // بلاطات الشكل المختار (كوكبيت / غروب) تغطي أربع قراءات أخرى، فلا تتكرر في الأسفل
+        val heroCovered = if (conn is Conn.Connected) setOf(Pid.RPM, Pid.SPEED) + look.keyPids else emptySet()
         val shown = items.filter { it.pid !in heroCovered }
         val gauges = shown.filter { it.kind == WidgetKind.GAUGE && DashLayout.gaugeRange(it.pid, prefs) != null }
         gauges.chunked(2).forEach { row ->
@@ -344,7 +376,7 @@ private fun DashEditor(vm: ObdViewModel, onDone: () -> Unit) {
                         .height(rowHeight)
                         .zIndex(if (dragging) 1f else 0f)
                         .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
-                        .background(if (dragging) Ink.surfaceHigh else Ink.bg),
+                        .background(if (dragging) Ink.surfaceHigh else Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // مقبض السحب

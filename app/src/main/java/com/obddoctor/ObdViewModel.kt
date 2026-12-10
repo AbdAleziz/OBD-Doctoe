@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.obddoctor.alerts.AlertEngine
 import com.obddoctor.alerts.AlertEvent
+import com.obddoctor.obd.AppLook
 import com.obddoctor.obd.Ble
 import com.obddoctor.obd.BleDevice
 import com.obddoctor.obd.BleScanner
@@ -451,6 +452,23 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
     fun setRpmStyle(style: RpmGaugeStyle) {
         rpmStyle.value = style
         runCatching { prefs.edit().putString("rpm_style", style.code).apply() }
+    }
+
+    /**
+     * شكل التطبيق (زجاجي / كوكبيت / غروب). null = المستخدم لم يختر بعد، فتظهر له شاشة الاختيار عند أول تشغيل.
+     * يُحفظ بين مرات التشغيل ويُغيَّر من «إضافات ← المظهر».
+     */
+    val look = MutableStateFlow(AppLook.decode(prefs.getString("look", null)))
+
+    init {
+        // الألوان تُقرأ من LookState، فنضبطه قبل أول إطار حتى لا يومض الشكل الافتراضي
+        com.obddoctor.ui.LookState.current = look.value ?: AppLook.GLASS
+    }
+
+    fun setLook(value: AppLook) {
+        look.value = value
+        com.obddoctor.ui.LookState.current = value
+        runCatching { prefs.edit().putString("look", value.code).apply() }
     }
 
     /** الحساسات التي اختارها المستخدم لشاشة الحساسات (محفوظة بين مرات التشغيل). */
@@ -894,6 +912,8 @@ class ObdViewModel(app: Application) : AndroidViewModel(app) {
                             // حتى لو أزالها الفني من العدادات أو من الحساسات المختارة
                             add(Pid.RPM); add(Pid.SPEED); add(Pid.LOAD); add(Pid.THROTTLE)
                             add(Pid.DIST_CLEAR); add(Pid.RUNTIME_CLEAR)
+                            // بلاطات الشكل المختار (كوكبيت / غروب) ثابتة دائماً، فلا تُترك فارغة إن أزالها الفني من العدادات
+                            look.value?.let { addAll(it.keyPids) }
                             // نوع الوقود (51): نحتاجه لمعرفة الديزل وحساب الاستهلاك
                             add(Pid.FUEL_TYPE)
                             // حساسات التسجيل الجاري تُقرأ دائماً، وإلا خرجت أعمدتها فارغة في الـ CSV

@@ -1133,4 +1133,24 @@
     <string name="rpm_zone_high">مرتفع</string>
     <string name="rpm_zone_red">منطقة حمراء</string>
     <string name="rpm_hero_cd">عداد دورات المحرك: %1$s. المس لتبديل التصميم</string>
+
+    <!-- مظهر التطبيق: اختيار الشكل عند أول تشغيل ومن إضافات -->
+    <string name="look_title">المظهر</string>
+    <string name="look_choose_title">اختر شكل التطبيق</string>
+    <string name="look_choose_sub">تقدر تغيّره بأي وقت من «إضافات» ← «المظهر».</string>
+    <string name="look_start">ابدأ</string>
+    <string name="look_glass">زجاجي</string>
+    <string name="look_glass_desc">التصميم الحالي: بطاقات زجاجية شفافة.</string>
+    <string name="look_cockpit">كوكبيت</string>
+    <string name="look_cockpit_desc">داكن أنظف، وعدّاد دورات بشرطات ومنطقة حمراء.</string>
+    <string name="look_sunset">غروب</string>
+    <string name="look_sunset_desc">تدرّج دافئ من البنفسجي إلى البرتقالي ومؤشر دورات أفقي.</string>
+    <string name="look_selected_cd">مفعّل</string>
+    <string name="look_rpm_cd">عداد دورات المحرك: %1$s</string>
+    <string name="look_chip_sensors">%1$d حساس مدعوم</string>
+    <string name="look_stat_zone">حالة الدورات</string>
+    <string name="look_stat_speed">السرعة</string>
+    <string name="look_stat_throttle">الخانق (%)</string>
+    <string name="look_dtc_pending">كود قيد الانتظار %1$s</string>
+    <string name="look_dtc_stored">كود عطل %1$s</string>
 </resources>

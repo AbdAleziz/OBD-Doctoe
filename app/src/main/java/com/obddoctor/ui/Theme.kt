@@ -17,35 +17,38 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 
 /**
- * لوحة الألوان مأخوذة من التصميم المرجعي:
- * خلفية شبه سوداء مزرقة، بلاطات رمادية داكنة، ولمسة سماوية واحدة للتمييز.
+ * ألوان التطبيق. القيم تأتي من لوحة الشكل المختار (زجاجي / كوكبيت / غروب) في Look.kt؛
+ * الشكل الزجاجي هو اللوحة الأصلية: خلفية شبه سوداء مزرقة ولمسة سماوية واحدة للتمييز.
  */
 object Ink {
-    val bg = Color(0xFF0C1417)
-    val surface = Color(0xFF1B2026)
-    val surfaceHigh = Color(0xFF2E3639)
-    val navBg = Color(0xFF16232B)
-    val navPill = Color(0xFF374955)
-    val line = Color(0xFF242C33)
-    val track = Color(0xFF1A1F25)
-    val accent = Color(0xFF93CDEB)
-    val accentDim = Color(0xFF5E8CA3)
-    val text = Color(0xFFE2E3E8)
-    val textDim = Color(0xFFC1C8CE)
-    val muted = Color(0xFF8D979E)
-    val ok = Color(0xFF3FA34A)
-    val warn = Color(0xFFD4A62A)
-    val bad = Color(0xFFC0392B)
+    // كل خاصية تقرأ من لوحة الشكل المفعّل (LookState)، فتتبدّل ألوان التطبيق كله دفعة واحدة
+    private val p: InkPalette get() = LookState.current.palette
 
-    // ---- الطبقة الزجاجية (دمج تصميم «زجاجي» مع الكوكبيت) ----
-    val bgTop = Color(0xFF121A23)
-    val bgBottom = Color(0xFF090D12)
-    val glassFill = Color(0x1496BEE6)
-    val glassBorder = Color(0x17FFFFFF)
-    val navGlassTop = Color(0x4D8ECAE6)
-    val navGlassBottom = Color(0x294682C8)
-    val navBorder = Color(0x52FFFFFF)
-    val navActive = Color(0x38FFFFFF)
+    val bg: Color get() = p.bg
+    val surface: Color get() = p.surface
+    val surfaceHigh: Color get() = p.surfaceHigh
+    val navBg: Color get() = p.navBg
+    val navPill: Color get() = p.navPill
+    val line: Color get() = p.line
+    val track: Color get() = p.track
+    val accent: Color get() = p.accent
+    val accentDim: Color get() = p.accentDim
+    val text: Color get() = p.text
+    val textDim: Color get() = p.textDim
+    val muted: Color get() = p.muted
+    val ok: Color get() = p.ok
+    val warn: Color get() = p.warn
+    val bad: Color get() = p.bad
+
+    // ---- الطبقة الزجاجية والشريط السفلي ----
+    val bgTop: Color get() = p.bgTop
+    val bgBottom: Color get() = p.bgBottom
+    val glassFill: Color get() = p.glassFill
+    val glassBorder: Color get() = p.glassBorder
+    val navGlassTop: Color get() = p.navGlassTop
+    val navGlassBottom: Color get() = p.navGlassBottom
+    val navBorder: Color get() = p.navBorder
+    val navActive: Color get() = p.navActive
 }
 
 /** بطاقة زجاجية: تعبئة شفافة مزرقة + حدّ رفيع. */
