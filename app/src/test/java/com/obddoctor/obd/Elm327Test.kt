@@ -152,7 +152,7 @@ class Elm327Test {
         val volts = FakeElm().apply { pidData["42"] = "9C40" }     // 40.0V > 32V
         val (v1, raw1) = runBlocking { elmFor(volts).readPidRaw(Pid.VOLTS) }
         assertNull(v1)
-        assertEquals("41424E20", raw1)
+        assertEquals("41429C40", raw1)
 
         val rpm = FakeElm().apply { pidData["0C"] = "FFFF" }       // 16383 rpm
         assertNull(runBlocking { elmFor(rpm).readPidRaw(Pid.RPM) }.first)
@@ -227,7 +227,7 @@ class Elm327Test {
     }
 
     @Test fun `batch read keeps per sensor validation`() {
-        val (_, elm) = connected({ pidData["42"] = "4E20" })   // جهد 20V غير معقول
+        val (_, elm) = connected({ pidData["42"] = "9C40" })   // جهد 40V غير معقول
         val res = runBlocking { elm.readPids(listOf(Pid.RPM, Pid.VOLTS)) }.toMap()
         assertFloat(1726f, res[Pid.RPM]!!.first)
         assertNull(res[Pid.VOLTS]!!.first)
